@@ -642,6 +642,8 @@ blur_soft = Léger
 blur_strong = Fort
 backbox = Écran du fronton
 backbox_help = Score sur l'écran du fronton (vue Machine entière).
+cabinet_screen = Écran de la machine en direct
+cabinet_screen_help = La boutique et le choix de l'évolution sur l'écran de la machine, avec la caméra devant. Non : sur la table.
 
 # Les crédits (src/fe_credits.c).
 [credits]

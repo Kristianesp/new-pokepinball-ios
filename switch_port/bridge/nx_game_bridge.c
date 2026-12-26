@@ -732,6 +732,10 @@ static void RunDebugAction(const char *name, size_t length)
                                              : TRAP_CENTER_HOLE;
         if (IS("catch"))
             game->catchArrowProgress = 2;
+        // Ruby's shop is at the end of a ramp: from the playfield's layer the
+        // ball would come out of it behind the ramp's wall, off the table.
+        if (IS("shop") && gMain.selectedField == FIELD_RUBY)
+            game->boardLayerDepth = 2;
         if (gMain.selectedField == FIELD_RUBY)
             DispatchRubyCatchModeInit();
         else

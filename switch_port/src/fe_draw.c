@@ -572,7 +572,7 @@ void FeDraw_Box(const float m[6], float w, float h, const FeBox *box, float alph
     memcpy(u.top, box->top, sizeof(u.top));
     memcpy(u.bottom, box->bottom, sizeof(u.bottom));
     memcpy(u.border, box->border, sizeof(u.border));
-    u.mode[2] = box->darken, u.mode[3] = box->picture != NULL;
+    u.mode[1] = box->cutout, u.mode[2] = box->darken, u.mode[3] = box->picture != NULL;
     memcpy(u.uv, box->uv, sizeof(u.uv));
     u.extra[0] = alpha;
     NxGfx_BindTexture(0, box->picture != NULL ? box->picture : sWhite);

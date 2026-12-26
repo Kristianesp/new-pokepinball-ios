@@ -139,6 +139,8 @@ extern s16 gPokedexSelectedMon, gPokedexListEntryCount;
 extern s8 gPokedexShowPopupWindow, gPokedexPopupTypeIndex;
 extern void Pokedex_PortSelect(s16 mon);
 extern const u8 *gMonPortraitGroupGfx[];
+extern const u16 gLocation_Pals[];
+extern const u8 gLocationPortraitGfx[][0x300];
 extern const Palette *gMonPortraitGroupPals[];
 
 /* How white the game's palette fade has made the screen (src/display.c:
@@ -644,6 +646,27 @@ void NxFrontend_DexSelect(int species)
         Pokedex_PortSelect(species);
     else if (FeDexGb_Select(species))
         m4aSongNumStart(SE_MENU_MOVE);
+}
+
+bool NxFrontend_AreaPicture(int picture, uint8_t rgba[48 * 32 * 4])
+{
+    if (picture < 0 || picture >= FE_AREA_PICTURES)
+        return false;
+    // Tiles as a portrait's (NxFrontend_MonPortrait); no colour is clear.
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 48; x++)
+        {
+            int tile = ((y / 16) * 3 + x / 16) * 4 + ((y / 8) & 1) * 2 + ((x / 8) & 1);
+            u8 b = gLocationPortraitGfx[picture][tile * 32 + (y % 8) * 4 + (x % 8) / 2];
+            u16 v = gLocation_Pals[picture * 16 + (x & 1 ? b >> 4 : b & 15)];
+            uint8_t *p = &rgba[(y * 48 + x) * 4];
+
+            p[0] = (uint8_t)((v & 31) * 255 / 31);
+            p[1] = (uint8_t)(((v >> 5) & 31) * 255 / 31);
+            p[2] = (uint8_t)(((v >> 10) & 31) * 255 / 31);
+            p[3] = 255;
+        }
+    return true;
 }
 
 bool NxFrontend_MonPortrait(int species, int flag, uint8_t rgba[48 * 32 * 4])

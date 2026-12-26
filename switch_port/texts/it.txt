@@ -641,6 +641,8 @@ blur_soft = Leggera
 blur_strong = Forte
 backbox = Display della testata
 backbox_help = Punteggio sul display della testata (vista Macchina intera).
+cabinet_screen = Schermo della macchina dal vivo
+cabinet_screen_help = Il negozio e la scelta dell'evoluzione sullo schermo della macchina, con la telecamera davanti. No: sopra il tavolo.
 
 [credits]
 title = Riconoscimenti

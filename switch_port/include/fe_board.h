@@ -6,6 +6,8 @@
  * the game's state (read by the bridge each frame, nx_frontend_bridge.c),
  * the game's own logic running them as before. The GBA screen's picture is
  * left out while one shows (NxTableState.hideScreen); its HUD row stays.
+ * The shop and the evolution choice go on the machine's own screen, its
+ * backglass (NxTable_SetBackglassScreen), when it has one, the camera with them.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -182,6 +184,11 @@ bool NxFrontend_BoardHidesScreen(void);
 const char *FeDex_Name(int species);
 int FeDex_Number(int species); /* the Pokédex's own number, 0: none */
 bool NxFrontend_MonPortrait(int species, int flag, uint8_t rgba[48 * 32 * 4]);
+/* An area's painting, as the board's display shows it: Ruby's forest,
+ * Sapphire's, their plains, harbour and beach, caves, the safari zone, the
+ * volcano, the lake, the desert, the ruins. */
+#define FE_AREA_PICTURES 13
+bool NxFrontend_AreaPicture(int picture, uint8_t rgba[48 * 32 * 4]);
 
 /* Touch on the board's screens, in picture pixels: phase 0 down, 1 move,
  * 2 up. Taking: the screen shown takes touches (not the flippers). The

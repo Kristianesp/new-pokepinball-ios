@@ -105,6 +105,7 @@ typedef struct
     NxGfxTexture *picture; /* drawn inside instead of the fill (opaque) */
     float uv[4];           /* its corners over the box: u0, v0, u1, v1 */
     float darken;          /* the picture this far towards top[] */
+    bool cutout;           /* the picture is premultiplied, clear where it has nothing */
 } FeBox;
 
 void FeDraw_Box(const float m[6], float w, float h, const FeBox *box, float alpha);

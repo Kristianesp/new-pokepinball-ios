@@ -640,6 +640,8 @@ blur_soft = Suave
 blur_strong = Forte
 backbox = Placar do backbox
 backbox_help = Pontuação no visor do backbox (vista Máquina inteira).
+cabinet_screen = Tela da máquina ao vivo
+cabinet_screen_help = A loja e a escolha da evolução na tela da máquina, com a câmera à frente. Não: sobre a mesa.
 
 [credits]
 title = Créditos

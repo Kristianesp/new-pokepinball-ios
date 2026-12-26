@@ -24,9 +24,17 @@
 #include "nx_platform.h"
 #include "nx_settings.h"
 #include "nx_sfx.h"
+#include "nx_table.h"
 #include "nx_touch.h"
 
-#define SPECIES_SPHEAL_FE 172 /* the game's SPECIES_SPHEAL */
+/* The game's species (constants/species.h) that have a picture here. */
+enum
+{
+    SPECIES_PICHU_FE = 154,
+    SPECIES_SPHEAL_FE = 172,
+    SPECIES_LATIAS_FE = 195,
+    SPECIES_LATIOS_FE = 196
+};
 /* GBA keys (what the touches mean). */
 #define KEY_A 0x001
 #define KEY_B 0x002
@@ -65,6 +73,7 @@ static struct
     int lastCursor;
     int goal; /* the card a touch chose (-1 none): the game's cursor is walked there */
     float boughtT, closeT, shakeT, swapT;
+    int ballSold; /* the ball the shop's upgrade is from */
     float coinsShown;
     int coinsFrom;
     int multiplier;   /* the end of ball bonus' (the game spends it) */
@@ -72,6 +81,20 @@ static struct
     int lastPhase;
     float flyT;       /* the caught card leaves */
     uint16_t lastKeys, pressed; /* the frame's keys, and those new in it */
+
+    /* the machine's backglass as the screen of the shop and the evolution
+     * choice (DrawPanel) */
+    struct
+    {
+        bool cards;     /* the shop or the evolution choice is on it, not over the picture */
+        bool drawing;   /* what is drawn now goes on it (TopY, Dim) */
+        float unit;     /* its picture's pixels a design unit, as last drawn */
+        NxGfxTexture *tex; /* its picture */
+        bool upright;   /* the whole picture is (its own is always wide) */
+        int button[3], floats; /* its buttons over the picture, for a finger */
+        const char *word[3];
+        float floatAlpha;
+    } panel;
 
     /* the mode's countdown, in its corner */
     struct
@@ -120,7 +143,7 @@ static struct
 } S;
 
 /* Smoothed portraits, a few kept. */
-#define PORTRAIT_SLOTS 10
+#define PORTRAIT_SLOTS 16 /* (the area paintings behind them too) */
 #define SMOOTH 8
 #define SWAY .105f /* radians each way, the card's model that moves */
 enum { DEX_SEEN = 1, DEX_CAUGHT = 4 }; /* the Pokédex's flags (fe_dex.c) */
@@ -228,6 +251,8 @@ static void Wrapped(const char *s, float x, float y, float width, float size, in
 /* The row under the game's HUD (its corners stay over these screens). */
 static float TopY(void)
 {
+    if (S.panel.drawing)
+        return 92;
     return gFeUi.land ? 178 : 250;
 }
 
@@ -235,7 +260,8 @@ static void Dim(float a)
 {
     float w = gFeUi.w, h = gFeUi.h;
 
-    if (a <= 0)
+    /* (The backglass has a ground of its own: DrawPanel.) */
+    if (a <= 0 || S.panel.drawing)
         return;
     FeUi_Quad4(0, 0, w, 0, w, h, 0, h, FE_HEX(0x0a1430, .55f), FE_HEX(0x0a1430, .55f), FE_HEX(0x050a1c, .7f),
                FE_HEX(0x050a1c, .7f));
@@ -287,26 +313,29 @@ static void Coin(float x, float y, float r, float alpha)
 
 /* ---------- portraits ---------- */
 
-/* The species' portrait, smoothed, as the Pokédex shows it. NULL: unseen. */
-static NxGfxTexture *Portrait(int species, int flag)
+/* A 48 x 32 picture of the game's, smoothed, kept under key. NULL: not kept
+ * yet; Smoothed() then makes it. */
+static NxGfxTexture *Kept(int key)
 {
-    int key = species * 8 + flag, slot = 0, n = 48 * SMOOTH * 32 * SMOOTH, colours;
-    uint8_t rgba[48 * 32 * 4], *big, *pixels;
-    uint32_t palette[256];
-
     sPortraitClock++;
     for (int i = 0; i < PORTRAIT_SLOTS; i++)
-    {
         if (sPortraits[i].tex != NULL && sPortraits[i].key == key)
         {
             sPortraits[i].used = sPortraitClock;
             return sPortraits[i].tex;
         }
+    return NULL;
+}
+
+static NxGfxTexture *Smoothed(int key, const uint8_t *rgba)
+{
+    int slot = 0, n = 48 * SMOOTH * 32 * SMOOTH, colours;
+    uint8_t *big, *pixels;
+    uint32_t palette[256];
+
+    for (int i = 0; i < PORTRAIT_SLOTS; i++)
         if (sPortraits[i].used < sPortraits[slot].used)
             slot = i;
-    }
-    if (!NxFrontend_MonPortrait(species, flag, rgba))
-        return NULL;
     NxGfx_DestroyTexture(&sPortraits[slot].tex);
     sPortraits[slot].key = key, sPortraits[slot].used = sPortraitClock;
     memset(palette, 0, sizeof(palette));
@@ -337,6 +366,84 @@ static NxGfxTexture *Portrait(int species, int flag)
     return sPortraits[slot].tex;
 }
 
+/* The species' portrait, smoothed, as the Pokédex shows it. NULL: unseen. */
+static NxGfxTexture *Portrait(int species, int flag)
+{
+    int key = species * 8 + flag;
+    uint8_t rgba[48 * 32 * 4];
+    NxGfxTexture *tex = Kept(key);
+
+    return tex != NULL ? tex : NxFrontend_MonPortrait(species, flag, rgba) ? Smoothed(key, rgba) : NULL;
+}
+
+/* ---------- the areas' paintings ---------- */
+
+static NxGfxTexture *Area(int picture)
+{
+    int key = -1 - picture; /* (never a portrait's) */
+    uint8_t rgba[48 * 32 * 4];
+    NxGfxTexture *tex = Kept(key);
+
+    return tex != NULL ? tex : NxFrontend_AreaPicture(picture, rgba) ? Smoothed(key, rgba) : NULL;
+}
+
+/* The places that go with what is shown: three each, one after the other. */
+#define PLACES 3
+#define PLACE_TIME 5.0f
+#define PLACE_FADE 1.1f
+
+static const int *Places(int species, int field)
+{
+    /* (NxFrontend_AreaPicture's numbers.) */
+    static const int kRuby[PLACES] = {0, 9, 4}, kSapphire[PLACES] = {5, 11, 1};
+    static const struct
+    {
+        int species, places[PLACES];
+    } kOf[] = {
+        {SPECIES_SPHEAL_FE, {5, 4, 10}},
+        {SPECIES_LATIAS_FE, {5, 3, 10}},
+        {SPECIES_LATIOS_FE, {2, 0, 12}},
+        {SPECIES_PICHU_FE, {8, 2, 0}},
+    };
+
+    for (unsigned i = 0; i < sizeof(kOf) / sizeof(kOf[0]); i++)
+        if (kOf[i].species == species)
+            return kOf[i].places;
+    return field ? kSapphire : kRuby;
+}
+
+/* A painting filling a w x h box about m's origin, drifting slowly; darken
+ * 0..1 towards c. */
+static void Painting(FeMat m, int picture, float w, float h, float radius, float drift, FeCol c, float darken, float alpha)
+{
+    FeBox box = {.picture = Area(picture), .radius = radius, .top = {c.r, c.g, c.b, 1}, .darken = darken};
+    float zoom = Still() ? 1.06f : 1.12f + .05f * sinf(drift * .5f), uw = 1 / zoom, vh = uw * 1.5f * h / w, u, v;
+
+    if (vh > 1 / 1.02f)
+        uw *= 1 / 1.02f / vh, vh = 1 / 1.02f;
+    u = .5f + (Still() ? 0 : sinf(drift * .37f) * .45f * (1 - uw));
+    v = .5f + (Still() ? 0 : cosf(drift * .29f) * .45f * (1 - vh));
+    if (box.picture == NULL)
+    {
+        FeUi_Box(m, w, h, radius, c, c, c, 0, alpha);
+        return;
+    }
+    box.uv[0] = u - uw / 2, box.uv[1] = v - vh / 2, box.uv[2] = u + uw / 2, box.uv[3] = v + vh / 2;
+    FeDraw_Box(m.m, w, h, &box, alpha);
+}
+
+/* The whole of what is drawn, one place turning into the next. */
+static void Scenery(const int places[PLACES], FeCol c, float darken, float alpha)
+{
+    float W = gFeUi.w, H = gFeUi.h, at = Still() ? 0 : fmodf(S.clock, PLACES * PLACE_TIME);
+    int i = (int)(at / PLACE_TIME) % PLACES;
+    float next = FeUi_InOut(FeUi_Clamp01((at - i * PLACE_TIME - (PLACE_TIME - PLACE_FADE)) / PLACE_FADE));
+
+    Painting(FeUi_T(W / 2, H / 2), places[i], W + 4, H + 4, 0, S.clock + i, c, darken, alpha);
+    if (next > 0)
+        Painting(FeUi_T(W / 2, H / 2), places[(i + 1) % PLACES], W + 4, H + 4, 0, S.clock + i + 1, c, darken, alpha * next);
+}
+
 /* A Pokémon framed, centred on m's origin, w wide: its 3D model posed as its
  * portrait, or the portrait (a question mark in a dark frame when it is
  * unseen). live: it sways a little; since: the clock when it began to. */
@@ -348,7 +455,7 @@ static void FramedLive(FeMat m, int species, int flag, float w, float alpha, boo
     FeBox box = {0};
 
     if (gNxSettings.pokemon3d && species >= 0 && flag != 0)
-        model = FeCardModel_Want(species, (int)(w * S.unit + .5f), live,
+        model = FeCardModel_Want(species, (int)(w * S.unit + .5f), live, false,
                                  live && !Still() ? sinf((S.clock - since) * 1.7f) * SWAY : 0, flag == DEX_SEEN,
                                  flag == DEX_CAUGHT ? 1 : .55f, &tex, &shown);
     if (!model && species >= 0)
@@ -493,100 +600,124 @@ static void Badge(float x, float y, float r, FeCol c, const char *text, FeMat m,
         FeUi_Text(text, m, x, y, r * 1.0f, FE_FONT_BLACK, FE_WHITE, .5f, alpha);
 }
 
-static void Icon(int item, FeMat m, float alpha)
+/* A ball of one of the four kinds, r its radius, about m's origin. */
+static void KindBall(FeMat m, float r, int level, float alpha)
 {
-    FeMat o = FeUi_Mul(m, FeUi_T(-50, -50));
-    FeCol navy = FE_NAVY, blue = FE_BLUE_TOP;
+    static const struct
+    {
+        FeCol top, mark;
+    } kKinds[] = {{{.89f, .17f, .24f, 1}, {0, 0, 0, 0}}, {{.17f, .42f, .86f, 1}, {.89f, .17f, .24f, 1}},
+                  {{.16f, .17f, .22f, 1}, {1, .81f, .12f, 1}}, {{.48f, .22f, .68f, 1}, {.96f, .45f, .72f, 1}}};
+    int kind = level < 0 ? 0 : level > 3 ? 3 : level, n = 28;
+    float e = r * .15f;
 
+    FeUi_Disc(0, 0, r, FE_NAVY);
+    FeUi_Disc(0, 0, r - e, FE_WHITE);
+    for (int i = 0; i < n; i++)
+    {
+        float a0 = FE_PI + i * FE_PI / n, a1 = FE_PI + (i + 1) * FE_PI / n, q = r - e;
+
+        FeUi_V(0, 0, kKinds[kind].top), FeUi_V(cosf(a0) * q, sinf(a0) * q, kKinds[kind].top),
+            FeUi_V(cosf(a1) * q, sinf(a1) * q, kKinds[kind].top);
+    }
+    if (kind == 3)
+    {
+        /* Its two bumps and its M. */
+        FeUi_Disc(-r * .5f, -r * .42f, r * .19f, kKinds[3].mark), FeUi_Disc(r * .5f, -r * .42f, r * .19f, kKinds[3].mark);
+        FeUi_Line(-r * .2f, -r * .36f, -r * .16f, -r * .66f, r * .08f, FE_WHITE);
+        FeUi_Line(-r * .16f, -r * .66f, 0, -r * .44f, r * .08f, FE_WHITE);
+        FeUi_Line(0, -r * .44f, r * .16f, -r * .66f, r * .08f, FE_WHITE);
+        FeUi_Line(r * .16f, -r * .66f, r * .2f, -r * .36f, r * .08f, FE_WHITE);
+    }
+    else if (kind != 0)
+        for (int side = -1; side <= 1; side += 2)
+            FeUi_Line(side * r * .3f, -r * .74f, side * r * .56f, -r * .3f, r * .2f, kKinds[kind].mark);
+    FeUi_Rect(-r + e / 2, -e / 2, 2 * r - e, e, FE_NAVY);
+    FeUi_Disc(0, 0, r * .33f, FE_NAVY);
+    FeUi_Disc(0, 0, r * .2f, FE_WHITE);
+    FeUi_Disc(-r * .42f, r * -.5f, r * .1f, FE_HEX(0xffffff, kind == 0 ? .55f : 0));
+    FeUi_Flush(m, alpha);
+}
+
+/* What an item brings, w wide (3:2) about m's origin: over a painting of
+ * where it lives, the Pokémon that comes, or the ball; and its number in the
+ * corner. */
+static void ItemPicture(int item, const FeBoardState *st, FeMat m, float w, bool chosen, float alpha)
+{
+    float h = w * 2 / 3, bob = chosen && !Still() ? sinf(S.clock * 2.6f) * 6 : 0, r = w * .15f;
+    int species = -1, places = item % PLACES;
+    FeMat corner = FeUi_Mul(m, FeUi_T(w / 2 - r * .62f, h / 2 - r * .55f));
+    FeCol none = {0, 0, 0, 0};
+    char n[8];
+
+    if (item == PRIZE_SAVER_30 || item == PRIZE_SAVER_60 || item == PRIZE_SAVER_90)
+        species = st->field ? SPECIES_LATIAS_FE : SPECIES_LATIOS_FE;
+    else if (item == PRIZE_PICHU)
+        species = SPECIES_PICHU_FE;
+    else if (item == PRIZE_SPHEAL_RUBY || item == PRIZE_SPHEAL_SAPPHIRE)
+        species = SPECIES_SPHEAL_FE, places = 0;
+    Painting(m, Places(species, st->field)[places], w, h, 26, chosen ? S.clock * 1.6f : (float)item, FE_WHITE, .12f, alpha);
+    if (species >= 0)
+    {
+        NxGfxTexture *tex = NULL;
+        float shown = 1;
+
+        /* As on the card that says it is caught, and still: that is its best
+         * side, its portrait's (Latios' neck looks odd from others). */
+        if (gNxSettings.pokemon3d
+            && FeCardModel_Want(species, (int)(w * 1.12f * S.unit + .5f), chosen, true, 0, false, 1, &tex, &shown))
+        {
+            /* (Its first row is the bottom one.) */
+            FeBox box = {.picture = tex, .uv = {0, 1, 1, 0}, .radius = 26, .cutout = true};
+            if (tex != NULL)
+                FeDraw_Box(m.m, w, h, &box, alpha * shown);
+        }
+        else if ((tex = Portrait(species, DEX_CAUGHT)) != NULL)
+        {
+            FeBox box = {.picture = tex, .uv = {0, 0, 1, 1}, .radius = 26};
+            FeDraw_Box(m.m, w, h, &box, alpha);
+        }
+    }
+    else if (item == PRIZE_BONUS_TIME)
+    {
+        FeMat o = FeUi_Mul(m, FeUi_T(0, bob + 6));
+
+        FeUi_Rect(-13, -h * .46f, 26, 16, FE_NAVY);
+        FeUi_Disc(0, 0, h * .37f, FE_NAVY), FeUi_Disc(0, 0, h * .31f, FE_WHITE);
+        FeUi_Line(0, 0, 0, -h * .22f, 9, FE_NAVY), FeUi_Line(0, 0, h * .15f, h * .09f, 9, FE_NAVY);
+        FeUi_Disc(0, 0, 8, FE_NAVY);
+        FeUi_Flush(o, alpha);
+    }
+    else
+        KindBall(FeUi_Mul(m, FeUi_TRS(0, bob, chosen && !Still() ? sinf(S.clock * 1.8f) * .22f : 0, 1, 1)), h * .37f,
+                 item == PRIZE_EXTRA_BALL ? 0 : S.ballSold + 1, alpha);
+    FeUi_Box(m, w, h, 26, none, none, FE_NAVY, 7, alpha);
     switch (item)
     {
     case PRIZE_SAVER_30:
     case PRIZE_SAVER_60:
     case PRIZE_SAVER_90:
-    {
-        float f = (item + 1) / 3.0f;
-        char n[8];
-
-        FeUi_Rect(41, 3, 18, 11, navy);
-        FeUi_Disc(50, 56, 43, navy);
-        FeUi_Disc(50, 56, 37, FE_WHITE);
-        FeUi_Arc(50, 56, 17, 34, -FE_PI / 2, -FE_PI / 2 + f * 2 * FE_PI, blue);
-        FeUi_Disc(50, 56, 22, FE_WHITE);
-        FeUi_Flush(o, alpha);
+        /* The seconds, in a ring of as much of ninety. */
+        FeUi_Disc(0, 0, r + 5, FE_WHITE), FeUi_Disc(0, 0, r, FE_NAVY);
+        FeUi_Arc(0, 0, r * .82f, r * .2f, 0, (item + 1) / 3.0f * 2 * FE_PI, FE_HEX(0x58c8ff, 1));
+        FeUi_Flush(corner, alpha);
         snprintf(n, sizeof(n), "%d", 30 * (item + 1));
-        FeUi_Text(n, o, 50, 57, 24, FE_FONT_BLACK, navy, .5f, alpha);
+        FeUi_Text(n, corner, 0, 1, r * .95f, FE_FONT_BLACK, FE_WHITE, .5f, alpha);
         break;
-    }
+    case PRIZE_BONUS_TIME:
+        Badge(0, 0, r * .95f, FE_RED, NULL, corner, alpha);
+        FeUi_Text("+30", corner, 0, 1, r * .8f, FE_FONT_BLACK, FE_WHITE, .5f, alpha);
+        break;
+    case PRIZE_EXTRA_BALL:
+        Badge(0, 0, r * .9f, FE_RED, "+1", corner, alpha);
+        break;
     case PRIZE_BALL_A:
     case PRIZE_BALL_B:
     case PRIZE_BALL_C:
-        FeUi_Pokeball(FeUi_Mul(o, FeUi_T(44, 58)), 36, alpha);
-        FeUi_Disc(78, 24, 21, FE_WHITE);
-        FeUi_Disc(78, 24, 17, FE_HEX(0x2fd36b, 1));
-        FeUi_Line(78, 33, 78, 15, 5, FE_WHITE);
-        FeUi_Line(70, 22, 78, 14, 5, FE_WHITE);
-        FeUi_Line(86, 22, 78, 14, 5, FE_WHITE);
-        FeUi_Flush(o, alpha);
-        break;
-    case PRIZE_BONUS_TIME:
-        FeUi_Disc(46, 56, 41, navy);
-        FeUi_Disc(46, 56, 35, FE_WHITE);
-        FeUi_Line(46, 56, 46, 32, 7, navy);
-        FeUi_Line(46, 56, 62, 66, 7, navy);
-        FeUi_Disc(46, 56, 5, navy);
-        FeUi_Flush(o, alpha);
-        FeUi_Box(FeUi_Mul(o, FeUi_T(76, 20)), 46, 32, 16, FE_RED, FE_RED, FE_WHITE, 4, alpha);
-        FeUi_Text("+30", o, 76, 21, 19, FE_FONT_BLACK, FE_WHITE, .5f, alpha);
-        break;
-    case PRIZE_PICHU:
-    {
-        static const float kShield[][2] = {{50, 6}, {86, 20}, {86, 46}, {78, 70}, {50, 94}, {22, 70}, {14, 46}, {14, 20}};
-        static const float kBolt[][2] = {{56, 18}, {32, 54}, {48, 54}, {42, 82}, {68, 42}, {52, 42}};
-        float cx = 50, cy = 50;
-
-        for (int pass = 0; pass < 2; pass++)
-            for (int i = 0; i < 8; i++)
-            {
-                const float *a = kShield[i], *b = kShield[(i + 1) % 8];
-                float k = pass ? .86f : 1;
-                FeCol c = pass ? FE_WHITE : navy;
-                FeUi_V(cx, cy, c);
-                FeUi_V(cx + (a[0] - cx) * k, cy + (a[1] - cy) * k, c);
-                FeUi_V(cx + (b[0] - cx) * k, cy + (b[1] - cy) * k, c);
-            }
-        /* The bolt: two triangles and the middle. */
-        FeUi_V(kBolt[0][0], kBolt[0][1], FE_YELLOW), FeUi_V(kBolt[1][0], kBolt[1][1], FE_YELLOW),
-            FeUi_V(kBolt[2][0], kBolt[2][1], FE_YELLOW);
-        FeUi_V(kBolt[0][0], kBolt[0][1], FE_YELLOW), FeUi_V(kBolt[2][0], kBolt[2][1], FE_YELLOW),
-            FeUi_V(kBolt[5][0], kBolt[5][1], FE_YELLOW);
-        FeUi_V(kBolt[5][0], kBolt[5][1], FE_YELLOW), FeUi_V(kBolt[4][0], kBolt[4][1], FE_YELLOW),
-            FeUi_V(kBolt[3][0], kBolt[3][1], FE_YELLOW);
-        FeUi_V(kBolt[2][0], kBolt[2][1], FE_YELLOW), FeUi_V(kBolt[5][0], kBolt[5][1], FE_YELLOW),
-            FeUi_V(kBolt[3][0], kBolt[3][1], FE_YELLOW);
-        for (int i = 0; i < 6; i++)
-            FeUi_Line(kBolt[i][0], kBolt[i][1], kBolt[(i + 1) % 6][0], kBolt[(i + 1) % 6][1], 4, navy);
-        FeUi_Flush(o, alpha);
-        break;
-    }
-    case PRIZE_SPHEAL_RUBY:
-    case PRIZE_SPHEAL_SAPPHIRE:
-        for (int i = 0; i < 4; i++)
-        {
-            float x0 = 4 + i * 24;
-            FeUi_Quad4(x0, 84, x0 + 12, 76, x0 + 24, 84, x0, 84, blue, blue, blue, blue);
-        }
-        FeUi_Rect(4, 84, 92, 12, blue);
-        FeUi_Rect(19, 23, 62, 52, navy);
-        FeUi_Rect(24, 28, 52, 42, FE_HEX(0xd9a35b, 1));
-        FeUi_Rect(47, 28, 6, 42, FE_RED);
-        FeUi_Rect(24, 44, 52, 6, FE_RED);
-        FeUi_Ring(42, 20, 8, 5, FE_RED);
-        FeUi_Ring(58, 20, 8, 5, FE_RED);
-        FeUi_Flush(o, alpha);
-        break;
-    case PRIZE_EXTRA_BALL:
-        FeUi_Pokeball(FeUi_Mul(o, FeUi_T(44, 58)), 36, alpha);
-        Badge(78, 24, 19, FE_RED, "+1", o, alpha);
+        FeUi_Disc(0, 0, r * .9f + 5, FE_WHITE), FeUi_Disc(0, 0, r * .9f, FE_HEX(0x2fd36b, 1));
+        FeUi_Line(0, r * .45f, 0, -r * .42f, 8, FE_WHITE);
+        FeUi_Line(-r * .36f, -r * .08f, 0, -r * .46f, 8, FE_WHITE), FeUi_Line(r * .36f, -r * .08f, 0, -r * .46f, 8, FE_WHITE);
+        FeUi_Flush(corner, alpha);
         break;
     default:
         break;
@@ -654,12 +785,28 @@ static float CardEnter(float t, int i, float sel, int n, bool fromAbove)
     return Still() ? 0 : (1 - FeUi_OutBack(k, 1.5f)) * (fromAbove ? -520 : 520);
 }
 
+/* The cards' buttons on the backglass. For a finger they float over the picture
+ * instead (FloatButtons), larger and by the thumb: the backglass is only a part
+ * of it, a small one on an upright phone. */
+static void PanelButtons(const int *buttons, const char *const *words, int count, float alpha)
+{
+    if (!S.panel.drawing || !FeUi_ByTouch())
+    {
+        FeUi_Prompts(buttons, words, count, alpha);
+        return;
+    }
+    S.panel.floatAlpha = alpha;
+    for (int i = 0; i < count && S.panel.floats < 3; i++)
+        if (buttons[i] != FE_BTN_LEFTRIGHT) /* what a finger does by itself */
+            S.panel.button[S.panel.floats] = buttons[i], S.panel.word[S.panel.floats++] = words[i];
+}
+
 /* ---------- the shop ---------- */
 
 static void Shop(float t, const FeBoardState *st)
 {
     float W = gFeUi.w, H = gFeUi.h, land = gFeUi.land;
-    float cx = W / 2, cy = land ? H * .53f : H * .44f, gap = land ? 430 : 400, cw = 340, ch = 470;
+    float cx = W / 2, cy = land ? H * (S.panel.drawing && FeUi_ByTouch() && !S.panel.upright ? .5f : .53f) : H * .44f, gap = land ? 430 : 400, cw = 340, ch = 470;
     float close = S.closeT > 0 ? FeUi_InOut(FeUi_Clamp01((S.clock - S.closeT) / .45f)) : 0;
     float appear = FeUi_Clamp01(t / .3f) * (1 - close);
     int n = st->shop.count, order[FE_SHOP_ITEMS], sel = st->shop.cursor;
@@ -672,8 +819,10 @@ static void Shop(float t, const FeBoardState *st)
         S.boughtT = S.clock;
         S.coinsFrom = (int)S.coinsShown;
     }
+    /* The game upgrades the ball with the shop still open: the card stamped
+     * BOUGHT! keeps the ball it sold, not the one after it. */
     if (S.boughtT == 0)
-        S.coinsShown = (float)st->shop.coins;
+        S.ballSold = st->shop.ballLevel, S.coinsShown = (float)st->shop.coins;
     else
         S.coinsShown = FeUi_Lerp((float)S.coinsFrom, (float)st->shop.coins, FeUi_InOut(FeUi_Tw(S.clock, S.boughtT, .8f)));
     Follow(sel, n);
@@ -724,10 +873,7 @@ static void Shop(float t, const FeBoardState *st)
         else
             FeUi_Shadow(FeUi_Mul(m, FeUi_T(0, 22)), cw, ch, 40, 40, FE_HEX(0x000000, .45f * a));
         FeUi_Box(m, cw, ch, 40, FE_WHITE, FE_HEX(0xe8eef8, 1), chosen ? FE_YELLOW : FE_HEX(0xc9d5ea, 1), chosen ? 8 : 4, a);
-        {
-            float bob = chosen && !Still() ? sinf(S.clock * 2.6f) * 8 : 0;
-            Icon(item, FeUi_Mul(m, FeUi_TRS(0, -ch * .2f + bob, 0, 2.1f, 2.1f)), a);
-        }
+        ItemPicture(item, st, FeUi_Mul(m, FeUi_T(0, -ch * .5f + 26 + (cw - 48) / 3)), cw - 48, chosen, a);
         ItemName(item, buf, sizeof(buf));
         FeUi_Text(buf, m, 0, ch * .13f, FeUi_TextWidth(buf, 38, FE_FONT_BLACK) > cw - 40 ? 38 * (cw - 40) / FeUi_TextWidth(buf, 38, FE_FONT_BLACK) : 38,
                   FE_FONT_BLACK, FE_NAVY, .5f, a);
@@ -800,14 +946,16 @@ static void Shop(float t, const FeBoardState *st)
                 text[len++] = '\n';
             FeTextf(TX_SHOP_NEED_COINS, text + len, (int)(sizeof(text) - len), price - st->shop.coins);
         }
-        Wrapped(text, cx, y + (1 - swap) * 14, land ? 1100 : W - 120, 32, FE_FONT_BOLD, FE_WHITE, appear * swap * (1 - (S.boughtT > 0)));
+        /* (Larger on the backglass, which is only a part of the picture.) */
+        Wrapped(text, cx, y + (1 - swap) * 14, S.panel.drawing ? 1500 : land ? 1100 : W - 120, S.panel.drawing ? 42 : 32,
+                FE_FONT_BOLD, FE_WHITE, appear * FeUi_Tw(t, .45f, .3f) * swap * (1 - (S.boughtT > 0)));
     }
     if (!st->shop.bought && !st->shop.closing)
     {
         static const int kButtons[] = {FE_BTN_LEFTRIGHT, FE_BTN_A, FE_BTN_B};
         const char *words[] = {FeText(TX_HINT_CHOOSE), FeText(TX_SHOP_BUY), FeText(TX_SHOP_LEAVE)};
 
-        FeUi_Prompts(kButtons, words, 3, appear * FeUi_Tw(t, .4f, .3f));
+        PanelButtons(kButtons, words, 3, appear * FeUi_Tw(t, .4f, .3f));
     }
     DrawBursts();
 }
@@ -933,17 +1081,17 @@ static void Evo(float t, const FeBoardState *st)
         const char *words[] = {FeText(TX_HINT_CHOOSE), FeText(TX_EVOLUTION_STAGE), FeText(TX_EVOLUTION_EVOLVE)};
         int first = n > 1 ? 0 : 1, count = st->evo.chainMax > 0 ? 3 : 2;
 
-        if (FeUi_ByTouch())
+        if (FeUi_ByTouch() && !S.panel.drawing)
             FeUi_TapButtons(kButtons + (st->evo.chainMax > 0 ? 1 : 2), words + (st->evo.chainMax > 0 ? 1 : 2),
                             st->evo.chainMax > 0 ? 2 : 1, appear * FeUi_Tw(t, .4f, .3f));
         else if (st->evo.chainMax == 0)
         {
             static const int kNoChain[] = {FE_BTN_LEFTRIGHT, FE_BTN_A};
             const char *w2[] = {words[0], words[2]};
-            FeUi_Prompts(kNoChain + first, w2 + first, 2 - first, appear * FeUi_Tw(t, .4f, .3f));
+            PanelButtons(kNoChain + first, w2 + first, 2 - first, appear * FeUi_Tw(t, .4f, .3f));
         }
         else
-            FeUi_Prompts(kButtons + first, words + first, count - first, appear * FeUi_Tw(t, .4f, .3f));
+            PanelButtons(kButtons + first, words + first, count - first, appear * FeUi_Tw(t, .4f, .3f));
     }
     DrawBursts();
 }
@@ -1039,7 +1187,7 @@ static void Evolving(float t, const FeBoardState *st, bool gone)
 
         /* What it will be is read by the time its silhouette flicks in. */
         if (gNxSettings.pokemon3d)
-            FeCardModel_Want(st->evolving.to, (int)(pw * S.unit + .5f), false, 0, true, .55f, &early, &shown);
+            FeCardModel_Want(st->evolving.to, (int)(pw * S.unit + .5f), false, false, 0, true, .55f, &early, &shown);
 
         /* The band, the light of the change rising in its middle. */
         FeUi_Rect(x0, cy - bh / 2, right - x0, bh, FE_HEX(0x08060a, .96f));
@@ -2671,9 +2819,11 @@ void FeBoard_NewGame(void)
 {
     float clock = S.clock;
     uint16_t keys = S.lastKeys;
+    NxGfxTexture *tex = S.panel.tex;
 
     memset(&S, 0, sizeof(S));
     S.clock = clock, S.lastKeys = keys;
+    S.panel.tex = tex;
     S.pause.outT = -1; /* no pause has closed yet */
     S.goal = -1;
 }
@@ -2690,6 +2840,75 @@ static void Start(int screen)
     memset(S.phaseT, 0, sizeof(S.phaseT));
     memset(S.bursts, 0, sizeof(S.bursts));
     S.finger.down = false;
+}
+
+static bool IsCards(int screen)
+{
+    return screen == FE_BOARD_SHOP || screen == FE_BOARD_EVO;
+}
+
+/* The design space of the backglass: 1080 high, its 106 x 64 LEDs' shape. */
+#define PANEL_H 1080.0f
+#define PANEL_W (PANEL_H * 106 / 64)
+/* When the screen comes on for the cards, and when they come in, in seconds
+ * (NxTable_FocusBackglass: the camera is on its way until about 1.1). */
+#define PANEL_ON .55f
+#define PANEL_CARDS .85f
+
+/* The machine's own screen: the shop's or the evolution's cards, with the
+ * camera in front of it. They are drawn as over the picture, on a picture of
+ * its own that the table takes for its next frame. */
+static void DrawPanel(float t)
+{
+    const int width = 1590, height = 960; /* (the backglass's shape) */
+    float unit = S.unit;
+    NxGfxTexture *tex;
+
+    if (!S.panel.cards)
+    {
+        S.panel.floats = 0;
+        NxTable_SetBackglassScreen(NULL);
+        return;
+    }
+    if (S.panel.tex == NULL)
+        S.panel.tex = NxGfx_CreateTexture(width, height, NXG_RGBA8, 5, 0, NXG_SAMPLE_MIPMAPS, NXG_TEX_RENDER);
+    tex = S.panel.tex;
+    if (tex == NULL)
+        return;
+    S.panel.drawing = true;
+    S.panel.floats = 0;
+    S.unit = S.panel.unit = height / PANEL_H; /* (the size the cards' models are drawn at) */
+    NxGfx_SetTarget(tex, NULL);
+    NxGfx_ClearColour(0, 0, 0, 0);
+    FeDraw_BeginOver(tex, width, height, PANEL_W, PANEL_H);
+    FeUi_BeginFrame(PANEL_W, PANEL_H, S.panel.unit, S.clock, S.last.field);
+    bool evo = S.screen == FE_BOARD_EVO;
+    FeCol top = evo ? FE_HEX(0x176049, 1) : FE_HEX(0x24407f, 1), bottom = evo ? FE_HEX(0x071f24, 1) : FE_HEX(0x0a1330, 1);
+    /* The screen comes on as the camera nears it: a line of light that
+     * opens; then the cards come in. */
+    float line = Still() ? 1 : FeUi_OutCubic(FeUi_Tw(t, PANEL_ON, .18f)), open = Still() ? 1 : FeUi_InOut(FeUi_Tw(t, PANEL_ON + .14f, .34f));
+    float half = fmaxf(5, PANEL_H / 2 * open), wide = PANEL_W / 2 * line, y = PANEL_H / 2;
+
+    if (line > 0)
+    {
+        FeDraw_Clip(open < 1, PANEL_W / 2 - wide, y - half, PANEL_W / 2 + wide, y + half);
+        Scenery(Places(-1, S.last.field), top, .3f, 1);
+        FeUi_Quad4(0, 0, PANEL_W, 0, PANEL_W, PANEL_H, 0, PANEL_H, FeUi_A(top, .45f), FeUi_A(top, .45f), FeUi_A(bottom, .93f),
+                   FeUi_A(bottom, .93f));
+        FeUi_Rect(0, 0, PANEL_W, PANEL_H, FE_HEX(0xdff2ff, 1 - open));
+        FeUi_Flush(FE_ID, 1);
+        FeDraw_Clip(false, 0, 0, 0, 0);
+    }
+    if (!Still())
+        t -= PANEL_CARDS;
+    if (S.screen == FE_BOARD_SHOP)
+        Shop(t, &S.last);
+    else
+        Evo(t, &S.last);
+    S.panel.drawing = false;
+    S.unit = unit;
+    NxGfx_GenerateMipmaps(tex);
+    NxTable_SetBackglassScreen(tex);
 }
 
 void FeBoard_Draw(NxGfxTexture *out, int width, int height, const FeBoardState *st)
@@ -2725,6 +2944,7 @@ void FeBoard_Draw(NxGfxTexture *out, int width, int height, const FeBoardState *
             S.pos = (float)st->shop.cursor, S.lastCursor = st->shop.cursor, S.coinsShown = (float)st->shop.coins;
         if (screen == FE_BOARD_EVO)
             S.pos = (float)st->evo.cursor, S.lastCursor = st->evo.cursor;
+        S.panel.cards = IsCards(screen) && NxTable_HasBackglass();
     }
     S.showing = screen != FE_BOARD_NONE;
     gone = !S.showing;
@@ -2742,15 +2962,37 @@ void FeBoard_Draw(NxGfxTexture *out, int width, int height, const FeBoardState *
     }
     S.hitCount = 0;
     FollowClock(screen);
-    if (S.screen == FE_BOARD_NONE && !S.pause.on && S.clock - S.pause.outT > .25f && S.count.k <= 0 && !demo)
-        return;
     t = S.clock - S.t0;
     S.unit = unit;
-    FeCardModel_Prepare();
+    /* (An option changed in the pause may take the backglass away.) */
+    S.panel.cards = S.panel.cards && IsCards(S.screen) && NxTable_HasBackglass();
+    /* The camera stays until the choice has been seen. */
+    NxTable_FocusBackglass(S.panel.cards && S.showing
+                           && (S.closeT == 0 || S.clock - S.closeT < (S.screen == FE_BOARD_EVO ? .9f : .2f)));
+    if (S.panel.cards)
+        FeCardModel_Prepare();
+    S.panel.upright = height > width;
+    DrawPanel(t);
+    if (S.panel.cards && !S.pause.on && S.clock - S.pause.outT > .25f)
+    {
+        /* (What can be tapped is the backglass's, and its floating buttons.) */
+        if (S.panel.floats > 0)
+        {
+            FeDraw_BeginOver(out, width, height, width / unit, height / unit);
+            FeUi_BeginFrame(width / unit, height / unit, unit, S.clock, S.last.field);
+            FeUi_TapButtonsAt(S.panel.button, S.panel.word, S.panel.floats, S.panel.floatAlpha, gFeUi.land ? 1.5f : 2.3f,
+                              gFeUi.land ? gFeUi.h - 92 : gFeUi.h * .79f, false);
+        }
+        return;
+    }
+    if (S.screen == FE_BOARD_NONE && !S.pause.on && S.clock - S.pause.outT > .25f && S.count.k <= 0 && !demo)
+        return;
+    if (!S.panel.cards)
+        FeCardModel_Prepare();
     FeDraw_BeginOver(out, width, height, width / unit, height / unit);
     FeUi_BeginFrame(width / unit, height / unit, unit, S.clock, S.pause.on ? S.pause.last.field : S.last.field);
     DrawClock();
-    switch (S.screen)
+    switch (S.panel.cards ? FE_BOARD_NONE : S.screen)
     {
     case FE_BOARD_SHOP:
         Shop(t, &S.last);
@@ -2841,6 +3083,19 @@ int FeBoard_Touch(int phase, float x, float y, uint16_t *keys, int max)
     if (!FeBoard_TakesTouch() || S.unit <= 0)
         return 0;
     dx = x / S.unit, dy = y / S.unit;
+    float hitX = x, hitY = y;
+    if (S.panel.cards && !S.pause.on)
+    {
+        float u, v;
+
+        /* The finger is on the backglass, at that place of its picture. */
+        if (!NxTable_BackglassAt(x, y, &u, &v))
+            return 0;
+        dx = u * PANEL_W, dy = v * PANEL_H;
+        if (S.panel.floats == 0)
+            hitX = dx * S.panel.unit, hitY = dy * S.panel.unit;
+        gap = 430;
+    }
     if (S.pause.on)
     {
         /* The pause: its lines and its dialog's buttons, on release. */
@@ -2904,7 +3159,7 @@ int FeBoard_Touch(int phase, float x, float y, uint16_t *keys, int max)
         return 0;
     {
         /* A prompt first (its own hits, the last frame's). */
-        FeMenuHit hit = FeUi_HitTest(x, y);
+        FeMenuHit hit = FeUi_HitTest(hitX, hitY);
 
         if (hit.kind == FE_HIT_BUTTON)
         {

@@ -127,6 +127,7 @@ static struct
     float yaw, silhouette, bright;                /* as they are now */
     float drawnYaw, drawnSilhouette, drawnBright; /* as the picture has them */
     bool whole, drawnWhole;                       /* FeCardModel_Whole() */
+    bool cutout, drawnCutout;                     /* nothing behind it, not white */
     int shown;                                    /* frames it has had a picture */
     unsigned used;
 } sCards[CARDS];
@@ -134,7 +135,7 @@ static struct
 static struct
 {
     int species, width;
-    bool live, whole;
+    bool live, whole, cutout;
     float yaw, silhouette, bright;
 } sWants[CARDS];
 static int sWantCount, sWantLast;
@@ -518,7 +519,7 @@ static int FindCard(int species)
     return -1;
 }
 
-bool FeCardModel_Want(int species, int width, bool live, float yaw, float silhouette, float bright, NxGfxTexture **picture,
+bool FeCardModel_Want(int species, int width, bool live, bool cutout, float yaw, float silhouette, float bright, NxGfxTexture **picture,
                       float *shown)
 {
     int k, i;
@@ -536,6 +537,7 @@ bool FeCardModel_Want(int species, int width, bool live, float yaw, float silhou
         memset(&sWants[sWantCount++], 0, sizeof(sWants[0]));
     sWants[i].species = species, sWantLast = i;
     sWants[i].silhouette = silhouette, sWants[i].bright = bright;
+    sWants[i].cutout = cutout;
     if (width > sWants[i].width)
         sWants[i].width = width;
     if (live)
@@ -609,7 +611,10 @@ static void DrawCard(int k, int width, int height)
         Multiply(u.mvp, project, u.model);
     }
     NxGfx_SetTarget(CARD_SAMPLES > 0 ? sCardColour : picture, sCardDepth);
-    NxGfx_ClearColour(1, 1, 1, 1);
+    if (sCards[k].cutout)
+        NxGfx_ClearColour(0, 0, 0, 0);
+    else
+        NxGfx_ClearColour(1, 1, 1, 1);
     NxGfx_ClearDepth(1);
     DrawModel(&sCards[k].model, &u, CARD_OUTLINE / view->zoom);
     NxGfx_Discard(false, true);
@@ -619,7 +624,7 @@ static void DrawCard(int k, int width, int height)
     NxGfx_GenerateMipmaps(picture);
 #endif
     sCards[k].drawnYaw = sCards[k].yaw, sCards[k].drawnSilhouette = sCards[k].silhouette, sCards[k].drawnBright = sCards[k].bright;
-    sCards[k].drawnWhole = sCards[k].whole;
+    sCards[k].drawnWhole = sCards[k].whole, sCards[k].drawnCutout = sCards[k].cutout;
 }
 
 /* The one read, if it is a card's, in place of the one longest unasked for.
@@ -694,9 +699,10 @@ void FeCardModel_Prepare(void)
         if (fabsf(sCards[k].yaw - sWants[i].yaw) < .0005f)
             sCards[k].yaw = sWants[i].yaw;
         sCards[k].silhouette = sWants[i].silhouette, sCards[k].bright = sWants[i].bright, sCards[k].whole = sWants[i].whole;
+        sCards[k].cutout = sWants[i].cutout;
         bool needDraw = sCards[k].picture == NULL || NxGfx_TextureWidth(sCards[k].picture) != width
                         || sCards[k].silhouette != sCards[k].drawnSilhouette || sCards[k].bright != sCards[k].drawnBright
-                        || sCards[k].whole != sCards[k].drawnWhole;
+                        || sCards[k].whole != sCards[k].drawnWhole || sCards[k].cutout != sCards[k].drawnCutout;
         bool yawMoved = sCards[k].yaw != sCards[k].drawnYaw;
 #ifdef __SWITCH__
         /* On Switch handheld, redraw a live swaying card at 30 Hz once shown

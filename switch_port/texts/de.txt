@@ -642,6 +642,8 @@ blur_soft = Weich
 blur_strong = Stark
 backbox = Aufsatzanzeige
 backbox_help = Punkte auf der Anzeige des Aufsatzes (Ansicht Ganzer Automat).
+cabinet_screen = Live-Bildschirm am Automaten
+cabinet_screen_help = Shop und Entwicklungswahl auf dem Bildschirm des Automaten, mit der Kamera davor. Aus: über dem Tisch.
 
 # The credits (src/fe_credits.c).
 [credits]

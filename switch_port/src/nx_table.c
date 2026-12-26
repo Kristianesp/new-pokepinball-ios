@@ -2451,6 +2451,13 @@ static void UpdateFollow(const NxTableState *state, bool entered)
     sFollow.glance += fabsf(d) > .001f ? d * .15f : d;
 }
 
+/* The camera's way to the backglass (NxTable_FocusBackglass). */
+static bool sGlassWanted;
+static float sGlassFocus; /* 0 the player's view .. 1 the backglass */
+/* There it takes its time; back, the ball is about to be in play. */
+#define GLASS_FOCUS_FRAMES 66
+#define GLASS_LEAVE_FRAMES 38
+
 static float Smoother(float t)
 {
     t = fminf(1, fmaxf(0, t));
@@ -2557,6 +2564,54 @@ static Mat4 HandProjection(float w, float h)
     return WindowProjection(u - wide, u + wide, v - high, v + high);
 }
 
+static void Unit(float v[3])
+{
+    float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+
+    for (int i = 0; i < 3; i++)
+        v[i] /= l > 0 ? l : 1;
+}
+
+/* The way from the play camera (eye, target, up and the image window, as
+ * given) to the machine's screen, f of it done: the look goes up the
+ * playfield to the backglass, and the camera follows it down over the table
+ * until it is straight before it, some of the machine around. */
+static void GlassCamera(float f, float w, float h, float eye[3], float target[3], float up[3], float *u0, float *u1, float *v0,
+                        float *v1)
+{
+    float look = Smoother(f * 1.2f), move = Smoother(f), c = cosf(CAMERA_PITCH), d0 = eye[2] / c, distance, wide = 0, high = 0;
+    float at[3], left[3], right[3], low[3], top[3], out[3], away = 0;
+
+    BackglassPoint(BACKGLASS_WIDTH / 2, BACKGLASS_HEIGHT / 2, at);
+    BackglassPoint(0, BACKGLASS_HEIGHT / 2, left), BackglassPoint(BACKGLASS_WIDTH, BACKGLASS_HEIGHT / 2, right);
+    BackglassPoint(BACKGLASS_WIDTH / 2, 0, low), BackglassPoint(BACKGLASS_WIDTH / 2, BACKGLASS_HEIGHT, top);
+    for (int i = 0; i < 3; i++)
+    {
+        right[i] -= left[i], wide += right[i] * right[i];
+        top[i] -= low[i], high += top[i] * top[i];
+    }
+    wide = sqrtf(wide), high = sqrtf(high);
+    /* (The panel's rows may go up or down: its up is the world's.) */
+    for (int i = 0, down = top[2] < 0; i < 3; i++)
+        top[i] = down ? -top[i] : top[i];
+    Unit(right), Unit(top);
+    out[0] = right[1] * top[2] - right[2] * top[1], out[1] = right[2] * top[0] - right[0] * top[2];
+    out[2] = right[0] * top[1] - right[1] * top[0];
+    for (int i = 0; i < 3; i++)
+        away += out[i] * (eye[i] - at[i]);
+    distance = CAMERA_FOCAL * fmaxf(high / (2 * h * .8f), wide / (2 * w * .92f));
+    for (int i = 0; i < 3; i++)
+    {
+        float focus = eye[i] + (target[i] - eye[i]) / 100 * d0; /* where the play camera's axis meets the table */
+
+        target[i] = Mix(focus, at[i], look);
+        up[i] = Mix(up[i], top[i], move);
+        eye[i] = Mix(eye[i], at[i] + (away < 0 ? -out[i] : out[i]) * distance, move);
+    }
+    *u0 = Mix(*u0, -w, move), *u1 = Mix(*u1, w, move);
+    *v0 = Mix(*v0, -h, move), *v1 = Mix(*v1, h, move);
+}
+
 static void SetCamera(const NxTableState *state)
 {
     float s = sinf(CAMERA_PITCH), c = cosf(CAMERA_PITCH);
@@ -2597,6 +2652,12 @@ static void SetCamera(const NxTableState *state)
     }
     /* (The image is mirrored: LookAt.) */
     float u0 = -side - w / zoom, u1 = -side + w / zoom, v0 = middle - h / zoom, v1 = middle + h / zoom;
+
+    if (sGlassFocus > 0 && sBackglassFound)
+    {
+        GlassCamera(sGlassFocus, w, h, eye, target, up, &u0, &u1, &v0, &v1);
+        view = LookAt(eye, target, up);
+    }
     Mat4 projection = WindowProjection(u0, u1, v0, v1);
 
     if (sHandUnits > 0)
@@ -7201,6 +7262,47 @@ bool NxTable_BackglassInView(void)
     return sBackglassSeen;
 }
 
+static NxGfxTexture *sScreen, *sScreenWanted; /* the frontend's on it (NxTable_SetBackglassScreen) */
+static float sScreenOn;
+
+void NxTable_SetBackglassScreen(NxGfxTexture *picture)
+{
+    sScreenWanted = picture;
+}
+
+/* (Not yet on the Game Boy's tables: theirs goes on showing the board's.) */
+bool NxTable_HasBackglass(void)
+{
+    return gNxSettings.cabinetScreen && !GbTable() && !GbBonusTable() && sReady && sBackglassFound && sTableModel != NULL && HasMachine();
+}
+
+void NxTable_FocusBackglass(bool on)
+{
+    sGlassWanted = on;
+}
+
+bool NxTable_BackglassAt(float x, float y, float *u, float *v)
+{
+    float o[4], a[4], b[4], p[3], cx, cy;
+
+    if (!sBackglassFound || sViewWidth <= 0 || sViewHeight <= 0)
+        return false;
+    /* Straight lines stay so: the corner and the two sides in clip space,
+     * and the point of their plane that falls on (cx, cy). */
+    cx = 2 * x / sViewWidth - 1, cy = 1 - 2 * y / sViewHeight;
+    BackglassPoint(0, 0, p), Transform(&sViewProjection, p, o);
+    BackglassPoint(BACKGLASS_WIDTH, 0, p), Transform(&sViewProjection, p, a);
+    BackglassPoint(0, BACKGLASS_HEIGHT, p), Transform(&sViewProjection, p, b);
+    for (int i = 0; i < 4; i++)
+        a[i] -= o[i], b[i] -= o[i];
+    float m00 = a[0] - cx * a[3], m01 = b[0] - cx * b[3], m10 = a[1] - cy * a[3], m11 = b[1] - cy * b[3];
+    float r0 = cx * o[3] - o[0], r1 = cy * o[3] - o[1], det = m00 * m11 - m01 * m10;
+    if (fabsf(det) < 1e-6f)
+        return false;
+    *u = (r0 * m11 - m01 * r1) / det, *v = (m00 * r1 - r0 * m10) / det;
+    return true;
+}
+
 /* led.frag's: a panel's size in LEDs, and how many of them a pixel takes. */
 static void LedUniforms(float width, float height, int scale)
 {
@@ -7227,6 +7329,41 @@ static void BackglassQuad(const float c[4][4])
         k[j] = BackglassVert((BACKGLASS_WIDTH - 2 * LED_WIDTH) / 2 + 2 * c[j][0], 2 * c[j][1], c[j][2], c[j][3]);
     Tri(&sBackLeds, k[0], k[1], k[2]);
     Tri(&sBackLeds, k[0], k[2], k[3]);
+}
+
+/* The frontend's screen on it, over the rest. */
+static void DrawBackglassScreen(const NxTableState *state)
+{
+    TableUniforms saved = sU;
+    NxGfxState savedState = sState;
+
+    if (sScreenWanted != NULL)
+        sScreen = sScreenWanted;
+    sScreenOn = fminf(1, fmaxf(0, sScreenOn + (sScreenWanted != NULL ? 1 : -1) / 14.f));
+    if (sScreenOn <= 0)
+        sScreen = NULL;
+    if (sScreen == NULL || !sBackLeds.vertices)
+        return;
+    sBackLeds.vertexCount = sBackLeds.indexCount = 0;
+    unsigned a = BackglassVert(0, 0, 0, 0), b = BackglassVert(BACKGLASS_WIDTH, 0, 1, 0);
+    unsigned c = BackglassVert(BACKGLASS_WIDTH, BACKGLASS_HEIGHT, 1, 1), d = BackglassVert(0, BACKGLASS_HEIGHT, 0, 1);
+    Tri(&sBackLeds, a, b, c);
+    Tri(&sBackLeds, a, c, d);
+    Upload(&sBackLeds, true);
+
+    Mat4 model = Translation(state->shakeX, state->shakeY, 0);
+    Model(&model);
+    UseProgram(NXG_PROG_SCREEN);
+    Bind(UNIT_TEX0, sScreen);
+    LedUniforms(BACKGLASS_WIDTH, BACKGLASS_HEIGHT, 1);
+    sState.blend = NXG_BLEND_PREMUL;
+    sState.depth = NXG_DEPTH_TEST_ONLY;
+    sState.depthSlope = -1, sState.depthBias = -16;
+    Material(1, 1, 1, sScreenOn);
+    DrawMesh(&sBackLeds);
+    sU = saved;
+    sState = savedState;
+    UseProgram(NXG_PROG_TABLE);
 }
 
 /* What happens on the table, on the backglass, over the logo with its light
@@ -8541,6 +8678,7 @@ static void DrawScene(const NxTableState *state, int sceneHeight, bool deferBg)
     DrawGbBonus(state);
     DrawDisplay(state);
     DrawBackglass(state);
+    DrawBackglassScreen(state);
 
     Textured(sWhite);
     Finish(false);
@@ -9443,9 +9581,13 @@ static void DrawFade(const NxTableState *state, float width, float height)
 {
     if (state->fade != 0)
     {
-        float level = state->fade > 0 ? 1 : 0;
-        DrawFlat(NULL, NXG_BLEND_ALPHA, 0, 0, width, height, width, height, 0, 0, 1, 1, level, level, level,
-                 fminf(1, fabsf(state->fade)));
+        float level = state->fade > 0 ? 1 : 0, amount = fminf(1, fabsf(state->fade));
+
+        /* The game darkens the board under its panels; not the backglass,
+         * where the panel is now (a fade to another board does cover it). */
+        if (state->fade < 0 && state->nextTable < 0)
+            amount *= 1 - Smoother(sGlassFocus);
+        DrawFlat(NULL, NXG_BLEND_ALPHA, 0, 0, width, height, width, height, 0, 0, 1, 1, level, level, level, amount);
     }
 }
 
@@ -9571,6 +9713,12 @@ void NxTable_Draw(const NxBoardFrame *frame, const NxTableState *state, NxGfxTex
         BuildAoMap();
     tt = NxPlatform_Trace("table:ao", tt);
     UpdateFollow(state, frame->entered);
+    if (frame->entered)
+        sGlassWanted = false, sGlassFocus = 0, sScreenWanted = NULL, sScreenOn = 0;
+    if (gNxSettings.reduceMotion)
+        sGlassFocus = sGlassWanted;
+    else
+        sGlassFocus = fminf(1, fmaxf(0, sGlassFocus + (sGlassWanted ? 1.f / GLASS_FOCUS_FRAMES : -1.f / GLASS_LEAVE_FRAMES)));
     SetCamera(state);
     SetLightCamera();
     GpuMark(GPU_MAPS);
@@ -9698,7 +9846,8 @@ void NxTable_Draw(const NxBoardFrame *frame, const NxTableState *state, NxGfxTex
         if (!state->hideScreen)
             DrawFlat(sOverlayLowTex, NXG_BLEND_ALPHA, (width - pw) / 2, pictureTop + ph, pw, 16 * pictureScale, width,
                      height, 0, 144 / 160.0f, 1, 1, 1, 1, 1, 1);
-        if (!DisplayOnScreen())
+        float counters = 1 - Smoother(9 * sGlassFocus); /* (not over the backglass, nor over the GBA's own panel coming in) */
+        if (!DisplayOnScreen() && counters > 0)
         {
             /* One line at the top, a part at each side: the score at the left
              * (the blank column before it, its digits) and the counters at the
@@ -9725,9 +9874,9 @@ void NxTable_Draw(const NxBoardFrame *frame, const NxTableState *state, NxGfxTex
 #endif
             y = fmaxf(y, height * NxPlatform_SafeTop());
             DrawFlat(sOverlayHudTex, NXG_BLEND_ALPHA, side, y, scoreW * scale, h, width, height, 0, 144 / 160.0f,
-                     scoreW / 240.0f, 1, 1, 1, 1, 1);
+                     scoreW / 240.0f, 1, 1, 1, 1, counters);
             DrawFlat(sOverlayHudTex, NXG_BLEND_ALPHA, right, y, countersW * scale, h, width, height,
-                     countersX / 240.0f, 144 / 160.0f, (countersX + countersW) / 240.0f, 1, 1, 1, 1, 1);
+                     countersX / 240.0f, 144 / 160.0f, (countersX + countersW) / 240.0f, 1, 1, 1, 1, counters);
             /* Each coin won: the counter's own coin (columns 170 to 186)
              * rises into it, turning, and lands a little large, over the
              * game's 17 frames of its hop. It comes from the table's side:
@@ -9743,7 +9892,7 @@ void NxTable_Draw(const NxBoardFrame *frame, const NxTableState *state, NxGfxTex
                 float cy = y + h / 2 + (1 - rise) * 2.2f * h;
                 DrawFlat(sOverlayHudTex, NXG_BLEND_ALPHA, cx - cw * fmaxf(turn, .15f) / 2, cy - ch / 2,
                          cw * fmaxf(turn, .15f), ch, width, height, 170 / 240.0f, 144 / 160.0f, 186 / 240.0f, 1, 1, 1,
-                         1, fminf(1, t * 4));
+                         1, counters * fminf(1, t * 4));
             }
         }
     }

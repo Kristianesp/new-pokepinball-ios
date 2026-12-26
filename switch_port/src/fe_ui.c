@@ -564,7 +564,14 @@ void FeUi_Pokeball(FeMat m, float r, float alpha)
 
 void FeUi_TapButtons(const int *buttons, const char *const *words, int count, float alpha)
 {
-    float size = 34, gap = 22, h = 92, w = -gap, ws[8], x, y = gFeUi.h - 78, wordsW = 0, room = gFeUi.w - 80;
+    FeUi_TapButtonsAt(buttons, words, count, alpha, 1, gFeUi.h - 78, gFeUi.land);
+}
+
+void FeUi_TapButtonsAt(const int *buttons, const char *const *words, int count, float alpha, float k, float y,
+                       bool right)
+{
+    float size = 34 * k, gap = 22 * k, h = 92 * k, w = -gap, ws[8], x, wordsW = 0;
+    float room = gFeUi.w - 80, pad = 80 * k;
 
     if (alpha <= 0 || count <= 0)
         return;
@@ -572,11 +579,11 @@ void FeUi_TapButtons(const int *buttons, const char *const *words, int count, fl
     for (int i = 0; i < count; i++)
         wordsW += FeUi_TextWidth(words[i], size, FE_FONT_BLACK);
     /* (Smaller letters if a language's words do not fit across.) */
-    if (wordsW + count * (80 + gap) - gap > room)
-        size *= fmaxf(.4f, (room - count * (80 + gap) + gap) / wordsW);
+    if (wordsW + count * (pad + gap) - gap > room)
+        size *= fmaxf(.4f, (room - count * (pad + gap) + gap) / wordsW);
     for (int i = 0; i < count; i++)
-        w += (ws[i] = fmaxf(190, FeUi_TextWidth(words[i], size, FE_FONT_BLACK) + 80)) + gap;
-    x = gFeUi.land ? gFeUi.w - w - 40 : (gFeUi.w - w) / 2;
+        w += (ws[i] = fmaxf(190 * k, FeUi_TextWidth(words[i], size, FE_FONT_BLACK) + pad)) + gap;
+    x = right ? gFeUi.w - w - 40 : (gFeUi.w - w) / 2;
     for (int i = 0; i < count; i++)
     {
         FeMat m = FeUi_T(x + ws[i] / 2, y);

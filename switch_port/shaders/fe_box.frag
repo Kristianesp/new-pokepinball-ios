@@ -26,7 +26,10 @@ void main() {
     if (uMode.w > 0.5) {
         vec2 k = vLocal / (2.0 * uSize.xy) + 0.5;
         vec4 t = texture(uImage, mix(uUv.xy, uUv.zw, k));
-        fill = vec4(mix(t.rgb, fill.rgb, uMode.z * fill.a), 1.0);
+        if (uMode.y > 0.5)
+            fill = vec4(t.rgb / max(t.a, 1e-4), t.a);
+        else
+            fill = vec4(mix(t.rgb, fill.rgb, uMode.z * fill.a), 1.0);
     }
     vec4 c = fill;
     if (uSize.w > 0.0) {

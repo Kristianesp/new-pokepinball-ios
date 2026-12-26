@@ -662,6 +662,8 @@ blur_soft = Suave
 blur_strong = Intenso
 backbox = Marcador trasero
 backbox_help = Puntuación en la pantalla de la caja trasera (vista Máquina entera).
+cabinet_screen = Pantalla de la máquina en vivo
+cabinet_screen_help = La tienda y la elección de evolución en la pantalla de la máquina, con la cámara delante. No: sobre la mesa.
 
 # Los créditos (src/fe_credits.c).
 [credits]

@@ -33,8 +33,9 @@ void FeDexModel_Shutdown(void);
 /* The card's picture of a species, as it was last drawn (opaque, its first
  * row the bottom one; NULL while it is read), and asks for the next: width
  * pixels wide and two thirds high, and if it is live turned by yaw from its
- * pose. shown: 0..1, since it was read. False: the pack has no such card. */
-bool FeCardModel_Want(int species, int width, bool live, float yaw, float silhouette, float bright, NxGfxTexture **picture,
+ * pose. cutout: with nothing behind it (premultiplied) instead of the white.
+ * shown: 0..1, since it was read. False: the pack has no such card. */
+bool FeCardModel_Want(int species, int width, bool live, bool cutout, float yaw, float silhouette, float bright, NxGfxTexture **picture,
                       float *shown);
 /* The card asked for last, all of the Pokémon from the front in place of its
  * portrait's pose: some of those are a close look at a part of it. */

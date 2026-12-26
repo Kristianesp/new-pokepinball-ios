@@ -208,6 +208,8 @@ typedef struct
     bool screenSprite[128];
 } NxBoardFrame;
 
+struct NxGfxTexture;
+
 typedef struct NxTableState
 {
     int table; /* the game's field order: 0 Ruby, 1 Sapphire, ...; NX_TABLE_GB_RED */
@@ -316,6 +318,20 @@ void NxTable_AdjustZoom(float factor);
 /* Whether the machine's backglass was whole in the last picture, and can show
  * what happens on the table. */
 bool NxTable_BackglassInView(void);
+/* A screen of the frontend's on the backglass (fe_board.c), over the logo or
+ * what it shows: a premultiplied picture of its shape (106 x 64), kept by the
+ * caller, or NULL for none (it fades out with the last one). Said each frame,
+ * for the next picture. */
+void NxTable_SetBackglassScreen(struct NxGfxTexture *picture);
+/* Whether this machine has a backglass a screen can go on, in view or not, and
+ * the player wants it there (the option cabinetScreen). */
+bool NxTable_HasBackglass(void);
+/* The camera goes to the backglass, whatever the player's zoom and tilt, and
+ * comes back when it is no longer asked. Said each frame. */
+void NxTable_FocusBackglass(bool on);
+/* The backglass's point (0 to 1 across and down) under one of the picture's,
+ * in pixels; it may be outside. false: none. */
+bool NxTable_BackglassAt(float x, float y, float *u, float *v);
 /* Whether the board being played uses the bonus boards' camera. */
 bool NxTable_BonusCamera(void);
 /* The camera's goals now (the look -1..1, the zoom, the tilt in degrees):
@@ -327,7 +343,6 @@ void NxTable_CameraGoals(float *look, float *zoom, float *pitch);
 bool NxTable_BoardToScreen(float x, float y, float z, float *sx, float *sy);
 
 /* Renderer side (src/nx_table.c, nx_gba_layers.c). */
-struct NxGfxTexture;
 /* The GPU mark (NxGfx_Mark) after the menus drawn over the table. */
 #define NX_TABLE_MARK_MENUS 8
 /* A test switch by name (tabledebug=N: parts of the frame left out, to

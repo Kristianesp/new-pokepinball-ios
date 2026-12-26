@@ -640,6 +640,8 @@ blur_soft = 弱め
 blur_strong = 強め
 backbox = バックボックスの表示
 backbox_help = バックボックスのディスプレイにスコアを表示（マシン全体の視点）。
+cabinet_screen = マシン画面のライブ表示
+cabinet_screen_help = マシンの画面にショップと進化を表示。オフ：ショップと進化は台の上に表示。
 
 [credits]
 title = クレジット

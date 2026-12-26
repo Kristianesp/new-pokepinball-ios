@@ -725,6 +725,8 @@ blur_soft = Soft
 blur_strong = Strong
 backbox = Backbox display
 backbox_help = Score on the backbox's display (Whole machine view).
+cabinet_screen = Live cabinet screen
+cabinet_screen_help = Shop and evolution choice on the cabinet's own screen, with the camera in front of it. Off: over the table, as before.
 
 # The credits (an options row opens them; src/fe_credits.c). Names, licences and notices
 # show as the project's files write them (scripts/credits.py); these are the words around them.

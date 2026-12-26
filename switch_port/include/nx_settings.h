@@ -58,7 +58,7 @@ typedef struct
     /* Ball */
     int reflections, trail;
     /* Scene */
-    int background, roomBlur, backbox, glass, vignette, grade;
+    int background, roomBlur, backbox, cabinetScreen, glass, vignette, grade;
     /* Touch controls (nx_touch.c): on by default on Android; on a PC the
      * mouse then acts as a finger. */
     int touch;

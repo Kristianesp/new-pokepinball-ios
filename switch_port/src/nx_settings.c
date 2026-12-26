@@ -196,6 +196,7 @@ static const Field kFields[] = {
 #endif
     {"room_blur", &gNxSettings.roomBlur, 0, NX_BLUR_COUNT - 1},
     {"backbox", &gNxSettings.backbox, 0, 1},
+    {"cabinet_screen", &gNxSettings.cabinetScreen, 0, 1},
     {"glass", &gNxSettings.glass, 0, 1},
     {"vignette", &gNxSettings.vignette, 0, 1},
     {"grade", &gNxSettings.grade, 0, NX_GRADE_COUNT - 1},
@@ -281,6 +282,7 @@ void NxSettings_Defaults(NxSettings *s)
     s->background = NX_BG_ARCADE;
     s->roomBlur = NX_BLUR_SOFT;
     s->backbox = 1;
+    s->cabinetScreen = 1;
     s->glass = 1;
     s->vignette = 1;
     s->grade = NX_GRADE_NEUTRAL;

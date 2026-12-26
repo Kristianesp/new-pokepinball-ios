@@ -237,6 +237,9 @@ void FeUi_Prompts(const int *buttons, const char *const *words, int count, float
 /* The same for the finger: each word a button of its own (Prompts draws them
  * so while the finger plays, the D-pad's left out). */
 void FeUi_TapButtons(const int *buttons, const char *const *words, int count, float alpha);
+/* The same, k times as large, at this height, at the right or in the middle. */
+void FeUi_TapButtonsAt(const int *buttons, const char *const *words, int count, float alpha, float k, float y,
+                       bool right);
 
 /* Where in the first run this is: its four parts as numbers, the one now
  * (from 1) with its name; at the left, or centred in portrait. */
