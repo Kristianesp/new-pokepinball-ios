@@ -37,6 +37,18 @@ xcrun simctl install booted ios_port/build/iphonesimulator/new-pokepinball.app
 xcrun simctl launch booted org.newpokepinball.ios
 ```
 
+## Building without a Mac, on GitHub
+
+[`.github/workflows/ios.yml`](../.github/workflows/ios.yml) does all of the above on GitHub's machines. In your
+own copy of this repository:
+
+1. Settings, Secrets and variables, Actions: make a secret `IOS_BUILD_KEY` with a long random text (32
+   characters or more). The build tree goes from the Linux machine to the Mac encrypted with it.
+2. Actions, iOS, *Run workflow*. It takes about 40 minutes, most of them for the tables' 3D models.
+3. Download `new-pokepinball-ios-unsigned` from the finished run (kept for 7 days).
+
+Another run on the same day can take the first one's tree (*tree_run*, its number): about 6 minutes.
+
 ## Installing
 
 With [Sideloadly](https://sideloadly.io/) or [AltStore](https://altstore.io/): give it the IPA and
