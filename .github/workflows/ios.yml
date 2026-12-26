@@ -13,11 +13,11 @@ on:
   workflow_dispatch:
     inputs:
       simulator:
-        description: Try it in the Simulator too
+        description: Try it in the Simulator too (no GPU there, about a second a frame)
         type: boolean
-        default: true
+        default: false
       tree_run:
-        description: Number of an earlier run whose tree is used (only what iOS changes was edited since)
+        description: Where the tree is, not to make it here. An earlier run's number, or "release" (put there by hand, encrypted)
         type: string
         default: ''
 
@@ -123,7 +123,13 @@ jobs:
           echo "$(brew --prefix)/opt/coreutils/libexec/gnubin" >> "$GITHUB_PATH"
           xcodebuild -version && xcrun -sdk iphoneos --show-sdk-version && gmake --version | head -1
 
+      - name: The tree, from the release
+        if: inputs.tree_run == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download tree --pattern tree.enc
       - uses: actions/download-artifact@v4
+        if: inputs.tree_run != 'release'
         with:
           name: tree-encrypted
           run-id: ${{ inputs.tree_run || github.run_id }}
