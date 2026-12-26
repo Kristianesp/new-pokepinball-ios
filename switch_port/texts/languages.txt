@@ -1,0 +1,20 @@
+# The languages of the game, one a line: CODE UNITS NAME.
+#   CODE   its table is CODE.txt, and it is the system's code for it: es, or
+#          pt-BR. Another country's form of the language takes it too.
+#   UNITS  metric or imperial, for the Pokédex's height and weight
+#   NAME   as the options show it, in its own language
+#
+# To add one: its line at the end (players' settings keep the number of the
+# line, so never reorder or remove one) and its table. A table can be started
+# empty: what it lacks shows in English, and the build lists it.
+#
+# To add a text: a line in en.txt, its translation in the others, and
+# TX_SECTION_KEY in the code (include/fe_text.h).
+
+en imperial English
+es metric Español
+fr metric Français
+de metric Deutsch
+it metric Italiano
+pt-BR metric Português (Brasil)
+ja metric 日本語

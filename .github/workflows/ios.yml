@@ -1,0 +1,186 @@
+# The game for iPhone: an unsigned IPA, and the same program tried in the
+# Simulator. Started by hand (Actions > iOS > Run workflow).
+#
+# Two jobs, because the first half of the build wants Linux (pret's compiler,
+# Blender) and the second Xcode. What goes from one to the other is the build
+# tree, which holds the ROM that the GBA build makes: it travels encrypted, with
+# a key of the repository's own (the secret IOS_BUILD_KEY, any long random text),
+# and GitHub deletes it after a day. Nothing of the game is in what is kept: the IPA
+# asks for the player's ROM, as every other build does.
+name: iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      simulator:
+        description: Try it in the Simulator too
+        type: boolean
+        default: true
+      tree_run:
+        description: Number of an earlier run whose tree is used (only what iOS changes was edited since)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLENDER: blender-5.0.1-linux-x64
+
+# (bash named: with pipefail.)
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tree:
+    if: inputs.tree_run == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The key is there
+        env:
+          IOS_BUILD_KEY: ${{ secrets.IOS_BUILD_KEY }}
+        run: |
+          [ "${#IOS_BUILD_KEY}" -ge 32 ] || { echo "::error::Set the secret IOS_BUILD_KEY (32 characters or more)"; exit 1; }
+
+      - name: What the build needs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends build-essential pkg-config jq xdelta3 rsync zstd \
+              libsdl2-dev zlib1g-dev libcurl4-openssl-dev libpng-dev libdraco-dev libvorbis-dev ffmpeg \
+              python3-pil python3-numpy gcc-arm-none-eabi binutils-arm-none-eabi \
+              libegl1 libgl1 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
+
+      - uses: actions/cache@v4
+        id: blender
+        with:
+          path: ~/blender
+          key: ${{ env.BLENDER }}
+      - name: Blender
+        if: steps.blender.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSLO "https://download.blender.org/release/Blender5.0/$BLENDER.tar.xz"
+          curl -fsSL https://download.blender.org/release/Blender5.0/blender-5.0.1.sha256 | grep " $BLENDER.tar.xz" | sha256sum -c
+          mkdir -p ~/blender && tar xJf "$BLENDER.tar.xz" -C ~/blender --strip-components=1
+
+      - name: The decompilation and the GBA build
+        run: |
+          python3 switch_port/scripts/upstream_bootstrap.py
+          git clone -q --depth 1 https://github.com/pret/agbcc /tmp/agbcc
+          (cd /tmp/agbcc && ./build.sh && ./install.sh "$GITHUB_WORKSPACE/build/upstream") > /tmp/agbcc.log 2>&1 || { tail -50 /tmp/agbcc.log; exit 1; }
+          make -C build/upstream -j"$(nproc)" compare > /tmp/gba.log 2>&1 || { tail -50 /tmp/gba.log; exit 1; }
+          tail -1 /tmp/gba.log
+
+      - name: The Linux build, which makes the tables' models
+        run: |
+          export PATH="$HOME/blender:$PATH"
+          make -C build/upstream/switch_port PLATFORM=host ROM_DATA=import -j"$(nproc)" > /tmp/host.log 2>&1 \
+              || { grep -nE 'rror:|\*\*\*' /tmp/host.log | head -30; tail -30 /tmp/host.log; exit 1; }
+
+      - name: The tree, encrypted
+        env:
+          IOS_BUILD_KEY: ${{ secrets.IOS_BUILD_KEY }}
+        run: |
+          tar -C build --exclude='upstream/switch_port/build/host*' --exclude='*.blend1' -cf - upstream \
+              | zstd -q -T0 -6 | openssl enc -aes-256-ctr -pbkdf2 -salt -pass env:IOS_BUILD_KEY -out tree.enc
+          ls -lh tree.enc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tree-encrypted
+          path: tree.enc
+          retention-days: 1
+          compression-level: 0
+
+  app:
+    needs: tree
+    if: ${{ !cancelled() && (needs.tree.result == 'success' || inputs.tree_run != '') }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: What the build needs
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          for p in make coreutils gnu-sed libpng pkgconf zstd cmake ffmpeg; do
+              brew list "$p" >/dev/null 2>&1 || brew install -q "$p"
+          done
+          pip install -q pillow numpy
+          echo "$(brew --prefix)/opt/gnu-sed/libexec/gnubin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix)/opt/coreutils/libexec/gnubin" >> "$GITHUB_PATH"
+          xcodebuild -version && xcrun -sdk iphoneos --show-sdk-version && gmake --version | head -1
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: tree-encrypted
+          run-id: ${{ inputs.tree_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: The tree, with this commit's files over it
+        env:
+          IOS_BUILD_KEY: ${{ secrets.IOS_BUILD_KEY }}
+        run: |
+          mkdir -p build
+          openssl enc -d -aes-256-ctr -pbkdf2 -pass env:IOS_BUILD_KEY -in tree.enc | zstd -dq | tar -C build -xf -
+          rm tree.enc
+          python3 switch_port/scripts/upstream_bootstrap.py
+
+      - name: The IPA
+        working-directory: build/upstream
+        run: |
+          bash ios_port/scripts/build.sh > /tmp/device.log 2>&1 \
+              || { grep -nE 'error:|rror [0-9]|ld: |\*\*\*|Undefined' /tmp/device.log | head -80; tail -40 /tmp/device.log; exit 1; }
+          tail -5 /tmp/device.log
+      - name: What was linked is what the other builds have
+        working-directory: build/upstream
+        run: |
+          B=switch_port/build/ios-iphoneos-import
+          python3 ios_port/tests/check_macho.py $B/pinballnx $B
+          python3 switch_port/scripts/release_audit.py --rom pokepinballrs.gba ios_port/build/new-pokepinball-ios-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: new-pokepinball-ios-unsigned
+          path: build/upstream/ios_port/build/new-pokepinball-ios-unsigned.ipa
+          compression-level: 0
+          retention-days: 7
+
+      - name: The Simulator's app
+        if: inputs.simulator
+        working-directory: build/upstream
+        run: |
+          IOS_SDK=iphonesimulator bash ios_port/scripts/build.sh > /tmp/simulator.log 2>&1 \
+              || { grep -nE 'error:|rror [0-9]|ld: |\*\*\*|Undefined' /tmp/simulator.log | head -80; tail -40 /tmp/simulator.log; exit 1; }
+      - name: Two recorded games in the Simulator
+        if: inputs.simulator
+        working-directory: build/upstream
+        run: |
+          curl -fsSL "$(sed -n 's/^url //p' switch_port/models.lock)" -o /tmp/models.pack
+          echo "$(sed -n 's/^sha256 //p' switch_port/models.lock)  /tmp/models.pack" | shasum -a 256 -c
+          bash ios_port/tests/simulator.sh pokepinballrs.gba /tmp/models.pack /tmp/seen
+      # The game's pictures: only for who has the key.
+      - name: What was seen, encrypted
+        if: ${{ inputs.simulator && !cancelled() }}
+        env:
+          IOS_BUILD_KEY: ${{ secrets.IOS_BUILD_KEY }}
+        run: |
+          mkdir -p /tmp/seen
+          tar -C /tmp -czf - seen | openssl enc -aes-256-ctr -pbkdf2 -salt -pass env:IOS_BUILD_KEY -out seen.enc
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.simulator && !cancelled() }}
+        with:
+          name: seen-encrypted
+          path: seen.enc
+          retention-days: 1
+          compression-level: 0
