@@ -50,6 +50,8 @@ APP="$IOS_PORT/build/$IOS_SDK/new-pokepinball.app"
 rm -rf "$APP"
 mkdir -p "$APP/licenses"
 cp "$ROOT/switch_port/build/ios-$IOS_SDK-import/pinballnx" "$APP/pinballnx"
+# Without the debugger's map, which has this Mac's paths (the functions' names stay, for crash reports).
+xcrun strip -S "$APP/pinballnx"
 # What the game carries (NxPlatform_OpenCarried reads it beside the program).
 cp "$IOS_PORT/build/assets-import/"*.pack "$APP/"
 
