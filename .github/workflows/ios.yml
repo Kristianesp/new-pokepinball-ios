@@ -1,8 +1,8 @@
 # The game for iPhone: an unsigned IPA, and the same program tried in the
 # Simulator. Started by hand (Actions > iOS > Run workflow).
 # With system: macos, the Mac's disk image instead (macos_port/), signed ad
-# hoc and tried on the runner: in this file because a workflow of its own could
-# not be started from a branch.
+# hoc; with both, the two of them from one tree. In this file because a
+# workflow of its own could not be started from a branch.
 #
 # Two jobs, because the first half of the build wants Linux (pret's compiler,
 # Blender) and the second Xcode. What goes from one to the other is the build
@@ -16,14 +16,15 @@ on:
   workflow_dispatch:
     inputs:
       system:
-        description: Which system's package to build
+        description: Which system's package to build (both, from the same tree)
         type: choice
         options:
           - ios
           - macos
+          - both
         default: ios
       simulator:
-        description: Try it in the Simulator too (no GPU there, about a second a frame)
+        description: Try it too, in the Simulator or on the Mac runner (very slow, about a second a frame)
         type: boolean
         default: false
       tree_run:
@@ -203,7 +204,7 @@ jobs:
 
   mac:
     needs: tree
-    if: ${{ !cancelled() && inputs.system == 'macos' && (needs.tree.result == 'success' || inputs.tree_run != '') }}
+    if: ${{ !cancelled() && inputs.system != 'ios' && (needs.tree.result == 'success' || inputs.tree_run != '') }}
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -270,6 +271,7 @@ jobs:
           retention-days: 7
 
       - name: Two recorded games on the runner, and one with a window
+        if: inputs.simulator
         working-directory: build/upstream
         run: |
           curl -fsSL "$(sed -n 's/^url //p' switch_port/models.lock)" -o /tmp/models.pack
@@ -277,14 +279,14 @@ jobs:
           bash macos_port/tests/play.sh pokepinballrs.gba /tmp/models.pack /tmp/seen
       # The game's pictures: only for who has the key.
       - name: What was seen, encrypted
-        if: ${{ !cancelled() }}
+        if: ${{ inputs.simulator && !cancelled() }}
         env:
           IOS_BUILD_KEY: ${{ secrets.IOS_BUILD_KEY }}
         run: |
           mkdir -p /tmp/seen
           tar -C /tmp -czf - seen | openssl enc -aes-256-ctr -pbkdf2 -salt -pass env:IOS_BUILD_KEY -out seen.enc
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ inputs.simulator && !cancelled() }}
         with:
           name: seen-encrypted
           path: seen.enc
