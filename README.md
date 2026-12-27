@@ -30,7 +30,7 @@ From the [releases](https://github.com/Kristianesp/new-pokepinball-ios/releases)
 - **[iPhone](https://github.com/Kristianesp/new-pokepinball-ios/releases/tag/ios-1):** an unsigned IPA, to install with
   Sideloadly, AltStore or the like ([how](ios_port/README.md)).
 - **[Mac, beta](https://github.com/Kristianesp/new-pokepinball-ios/releases/tag/macos-beta1):** a DMG for Apple Silicon, not
-  notarized. **Not yet tried by a person on a Mac.**
+  notarized. Tried briefly on a Mac mini M6 with macOS 27.0.1.
 
 Neither updates itself. On its first run the game downloads its 3D models from the original project's author.
 
@@ -62,8 +62,8 @@ There is another iOS port, proposed to the original project in
 ### Mac
 
 There is also a native version for Apple Silicon Macs (arm64, macOS 11 or later): the desktop game, with a window,
-the keyboard and controllers, on OpenGL 4.1, in a DMG that is not notarized. It starts
-and imports the ROM on GitHub's virtual Mac, but no game was completed there. See
+the keyboard and controllers, on OpenGL 4.1, in a DMG that is not notarized. It was
+tried briefly, and worked, on a Mac mini M6 with macOS 27.0.1; other Macs have not been tried. See
 [`macos_port/README.md`](macos_port/README.md).
 
 ### Licence and credits
@@ -95,7 +95,7 @@ iPhone y un Mac, y un cambio en la tienda. Para las demás plataformas y para ap
 - **[iPhone](https://github.com/Kristianesp/new-pokepinball-ios/releases/tag/ios-1):** un IPA sin firmar, para instalar con
   Sideloadly, AltStore o similar ([cómo](ios_port/README.md)).
 - **[Mac, beta](https://github.com/Kristianesp/new-pokepinball-ios/releases/tag/macos-beta1):** un DMG para Apple Silicon
-  (macOS 11 o posterior), sin notarizar. **Todavía no la ha probado una persona en un Mac.**
+  (macOS 11 o posterior), sin notarizar. Probado brevemente en un Mac mini M6 con macOS 27.0.1.
 
 Ninguna se actualiza sola. La primera vez, el juego descarga los modelos 3D del autor del original.
 

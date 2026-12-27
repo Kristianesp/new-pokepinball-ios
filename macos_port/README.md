@@ -5,7 +5,8 @@ or later), on OpenGL 4.1 core, built as the Android APK with `ROM_DATA=import`: 
 the game and asks for the player's ROM on its first run. It comes as a disk image with the app,
 signed ad hoc and **not notarized** (that takes a paid Apple developer account).
 
-**State: not yet tried by a person on a Mac.**
+**State: beta.** Tried briefly, and worked, on a Mac mini M6 with macOS 27.0.1. Other Macs and
+versions of macOS have not been tried.
 
 ## Building, on a Mac
 
