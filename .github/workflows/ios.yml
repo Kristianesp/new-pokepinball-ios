@@ -1,5 +1,8 @@
 # The game for iPhone: an unsigned IPA, and the same program tried in the
 # Simulator. Started by hand (Actions > iOS > Run workflow).
+# With system: macos, the Mac's disk image instead (macos_port/), signed ad
+# hoc and tried on the runner: in this file because a workflow of its own could
+# not be started from a branch.
 #
 # Two jobs, because the first half of the build wants Linux (pret's compiler,
 # Blender) and the second Xcode. What goes from one to the other is the build
@@ -12,6 +15,13 @@ name: iOS
 on:
   workflow_dispatch:
     inputs:
+      system:
+        description: Which system's package to build
+        type: choice
+        options:
+          - ios
+          - macos
+        default: ios
       simulator:
         description: Try it in the Simulator too (no GPU there, about a second a frame)
         type: boolean
@@ -26,7 +36,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.ref }}-${{ inputs.system }}
   cancel-in-progress: true
 
 env:
@@ -101,7 +111,7 @@ jobs:
 
   app:
     needs: tree
-    if: ${{ !cancelled() && (needs.tree.result == 'success' || inputs.tree_run != '') }}
+    if: ${{ !cancelled() && inputs.system != 'macos' && (needs.tree.result == 'success' || inputs.tree_run != '') }}
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -185,6 +195,96 @@ jobs:
           tar -C /tmp -czf - seen | openssl enc -aes-256-ctr -pbkdf2 -salt -pass env:IOS_BUILD_KEY -out seen.enc
       - uses: actions/upload-artifact@v4
         if: ${{ inputs.simulator && !cancelled() }}
+        with:
+          name: seen-encrypted
+          path: seen.enc
+          retention-days: 1
+          compression-level: 0
+
+  mac:
+    needs: tree
+    if: ${{ !cancelled() && inputs.system == 'macos' && (needs.tree.result == 'success' || inputs.tree_run != '') }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: What the build needs
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          for p in make coreutils gnu-sed libpng pkgconf zstd cmake ffmpeg; do
+              brew list "$p" >/dev/null 2>&1 || brew install -q "$p"
+          done
+          pip install -q pillow numpy
+          echo "$(brew --prefix)/opt/gnu-sed/libexec/gnubin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix)/opt/coreutils/libexec/gnubin" >> "$GITHUB_PATH"
+          xcodebuild -version && xcrun -sdk macosx --show-sdk-version && gmake --version | head -1
+
+      - name: The tree, from the release
+        if: inputs.tree_run == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download tree --pattern tree.enc
+      - uses: actions/download-artifact@v4
+        if: inputs.tree_run != 'release'
+        with:
+          name: tree-encrypted
+          run-id: ${{ inputs.tree_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: The tree, with this commit's files over it
+        env:
+          IOS_BUILD_KEY: ${{ secrets.IOS_BUILD_KEY }}
+        run: |
+          mkdir -p build
+          openssl enc -d -aes-256-ctr -pbkdf2 -pass env:IOS_BUILD_KEY -in tree.enc | zstd -dq | tar -C build -xf -
+          rm tree.enc
+          python3 switch_port/scripts/upstream_bootstrap.py
+
+      - name: The app and its disk image
+        working-directory: build/upstream
+        run: |
+          bash macos_port/scripts/build.sh > /tmp/mac.log 2>&1 \
+              || { grep -nE 'error:|rror [0-9]|ld: |\*\*\*|Undefined' /tmp/mac.log | head -80; tail -40 /tmp/mac.log; exit 1; }
+          tail -5 /tmp/mac.log
+      - name: What was linked is what the other builds have
+        working-directory: build/upstream
+        run: |
+          B=switch_port/build/mac-import
+          python3 ios_port/tests/check_macho.py $B/pinballnx $B
+          # (What the disk image holds, as the auditor reads packages: a ZIP.)
+          mkdir -p /tmp/dmg
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint /tmp/dmg macos_port/build/new-pokepinball-macos-arm64.dmg
+          (cd /tmp/dmg && zip -qry -X /tmp/new-pokepinball-macos-dmg.zip . -x '.*')
+          hdiutil detach -quiet /tmp/dmg || hdiutil detach -force /tmp/dmg
+          python3 switch_port/scripts/release_audit.py --rom pokepinballrs.gba /tmp/new-pokepinball-macos-dmg.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: new-pokepinball-macos-arm64
+          path: build/upstream/macos_port/build/new-pokepinball-macos-arm64.dmg
+          compression-level: 0
+          retention-days: 7
+
+      - name: Two recorded games on the runner, and one with a window
+        working-directory: build/upstream
+        run: |
+          curl -fsSL "$(sed -n 's/^url //p' switch_port/models.lock)" -o /tmp/models.pack
+          echo "$(sed -n 's/^sha256 //p' switch_port/models.lock)  /tmp/models.pack" | shasum -a 256 -c
+          bash macos_port/tests/play.sh pokepinballrs.gba /tmp/models.pack /tmp/seen
+      # The game's pictures: only for who has the key.
+      - name: What was seen, encrypted
+        if: ${{ !cancelled() }}
+        env:
+          IOS_BUILD_KEY: ${{ secrets.IOS_BUILD_KEY }}
+        run: |
+          mkdir -p /tmp/seen
+          tar -C /tmp -czf - seen | openssl enc -aes-256-ctr -pbkdf2 -salt -pass env:IOS_BUILD_KEY -out seen.enc
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: seen-encrypted
           path: seen.enc

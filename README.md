@@ -48,6 +48,13 @@ says how to install it with Sideloadly or AltStore.
 There is another iOS port, proposed to the original project in
 [its pull request #4](https://github.com/ZallaxDev/new-pokepinball/pull/4), with its own Xcode project.
 
+### Mac
+
+There is also a native version for Apple Silicon Macs (arm64, macOS 11 or later): the desktop game, with a window,
+the keyboard and controllers, on OpenGL 4.1, in a DMG that is not notarized. **Not yet tried by a person on a Mac.**
+There is no DMG to download here for now, and it does not update itself. See
+[`macos_port/README.md`](macos_port/README.md).
+
 ### Licence and credits
 
 *New Poké Pinball Ruby and Sapphire by Zallax and contributors*,
@@ -80,6 +87,9 @@ iPhone. Para las demás plataformas y para apoyar a su autor, visita el proyecto
 - **Todavía no hay un IPA para descargar** aquí, y la app no se actualiza sola.
 - Hay otro port para iOS, propuesto al proyecto original en su
   [pull request #4](https://github.com/ZallaxDev/new-pokepinball/pull/4).
+- **Versión para Mac** (Apple Silicon, macOS 11 o posterior): el juego de escritorio, con ventana, teclado y mandos,
+  en un DMG sin notarizar. **Todavía no la ha probado una persona en un Mac.** No hay DMG para descargar aquí ni se
+  actualiza sola; los pasos están en [`macos_port/README.md`](macos_port/README.md).
 
 **Licencia:** la misma del original, [CC BY-NC-SA 4.0](LICENSE-PORT.md): citar al autor, sin uso comercial y
 compartir igual. El port para iOS se ha escrito con IA (Claude, de Anthropic).

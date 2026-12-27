@@ -9,6 +9,9 @@
   shaders.py gles30 OUTDIR   nx_gfx_programs.h + nx_shaders_gles30.c: the same
                              for OpenGL ES 3.0 ("#version 300 es", iOS), its
                              bindings and locations turned into names (es30())
+  shaders.py gl41 OUTDIR     nx_gfx_programs.h + nx_shaders_gl41.c: the PC's
+                             for OpenGL 4.1 core ("#version 410 core", macOS),
+                             rewritten by es30() as well, continued lines joined
   shaders.py dk OUTDIR UAM   nx_gfx_programs.h + nx_shaders_dk.c: each stage
                              compiled by uam (deko3d's compiler) to DKSH and
                              linked in as bytes (Switch)
@@ -89,6 +92,11 @@ GLES_PREFIX = ('#version 310 es\n#define NX_DESKTOP 1\n#define MED mediump\n'
                'precision highp sampler2D;\nprecision highp sampler2DShadow;\n'
                'precision highp usampler2D;\n')
 GLES30_PREFIX = GLES_PREFIX.replace('#version 310 es', '#version 300 es')
+# Desktop GL 4.1 (macOS): as the PC's, but its GLSL has no textureQueryLevels
+# (4.30's) either. table.frag and table_unlit.frag ask it for a texture of one
+# level, which is what the sharp art (uArt 0) binds: their GL_ES branch.
+GL41_PREFIX = ('#version 410 core\n#define NX_DESKTOP 1\n#define MED\n'
+               '#define textureQueryLevels(t) (uArt == 0 ? 1 : 2)\n')
 
 # What es30() rewrites; comments are matched too, to be left as they are.
 _PRECISIONS = r'(?:(?:MED|lowp|mediump|highp)\s+)*'
@@ -107,7 +115,8 @@ ES30_REWRITE = re.compile(
 
 def es30(src, text, stage):
     """A stage's text for OpenGL ES 3.0, which has no layout(binding) and no
-    layout(location) between stages. A sampler of unit N is renamed nxs_N (the
+    layout(location) between stages (GL 4.1 has no layout(binding) either, and
+    takes the same text). A sampler of unit N is renamed nxs_N (the
     program sets the uniform: nx_gl.c) and a varying at location N nxv_N (they
     link by name, and the stages may name them apart), with a #define so that
     the code reads as it did. The one uniform block is left to nx_gl.c too.
@@ -125,8 +134,9 @@ def es30(src, text, stage):
         if m['comment']:
             return m[0]
         if m['early']:
-            # ES 3.1's. village.frag asks it to run after its depth pass
-            # only, which writes no depth: the picture is the same without.
+            # ES 3.1's and GL 4.2's. village.frag asks it to run after its
+            # depth pass only, which writes no depth: the picture is the same
+            # without.
             return ''
         if m['block']:
             if m['block'] != 'Block' or m['bind'] != '0':
@@ -164,10 +174,15 @@ def gl(out, lang='gl'):
             '#include "nx_gfx.h"\n', names(progs),
             'const char *const kNxGfxShaderGl[NXG_PROGRAM_COUNT][2] = {\n']
     prefix = {'gl': '#version 430 core\n#define NX_DESKTOP 1\n#define MED\n',
-              'gles': GLES_PREFIX, 'gles30': GLES30_PREFIX}[lang]
+              'gles': GLES_PREFIX, 'gles30': GLES30_PREFIX, 'gl41': GL41_PREFIX}[lang]
 
     def stage_text(src, stage):
-        return es30(src, read(src), stage) if lang == 'gles30' else read(src)
+        if lang == 'gles30':
+            return es30(src, read(src), stage)
+        if lang == 'gl41':
+            # 4.10 has no line continuation either (4.20 and ES 3.0 do).
+            return es30(src, read(src), stage).replace('\\\n', '')
+        return read(src)
 
     for name, vert, frag in progs:
         body.append('    {\n' + c_string(prefix + stage_text(vert, 'vert')) + ',\n'
@@ -255,7 +270,7 @@ def dk(out, uam):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) >= 3 and sys.argv[1] in ('gl', 'gles', 'gles30'):
+    if len(sys.argv) >= 3 and sys.argv[1] in ('gl', 'gles', 'gles30', 'gl41'):
         gl(sys.argv[2], sys.argv[1])
     elif len(sys.argv) >= 4 and sys.argv[1] == 'dk':
         dk(sys.argv[2], sys.argv[3])

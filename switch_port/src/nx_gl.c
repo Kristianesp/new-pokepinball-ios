@@ -9,6 +9,7 @@
 
 #define NX_GL_DEFINE(type, name) type nx_##name;
 NX_GL_FUNCTIONS(NX_GL_DEFINE)
+NX_GL_LATER_FUNCTIONS(NX_GL_DEFINE)
 NX_GL_VERTEX_BINDING_FUNCTIONS(NX_GL_DEFINE)
 NX_GL_BLOCK_BINDING_FUNCTIONS(NX_GL_DEFINE)
 NX_GL_DESKTOP_FUNCTIONS(NX_GL_DEFINE)
@@ -26,6 +27,7 @@ bool NxGl_Load(void)
         return false;                                             \
     }
     NX_GL_FUNCTIONS(NX_GL_LOAD)
+    NX_GL_LATER_FUNCTIONS(NX_GL_LOAD)
     NX_GL_VERTEX_BINDING_FUNCTIONS(NX_GL_LOAD)
     NX_GL_BLOCK_BINDING_FUNCTIONS(NX_GL_LOAD)
     NX_GL_DESKTOP_FUNCTIONS(NX_GL_LOAD)
@@ -56,9 +58,9 @@ static GLuint Shader(GLenum type, const char *source)
     return shader;
 }
 
-#ifdef NX_GLES30
-/* ES 3.0 shaders have no layout(binding): shaders.py names each sampler after
- * its unit, and the one uniform block goes to binding 0 here. */
+#ifdef NX_GL_BY_NAME
+/* ES 3.0 and GL 4.1 shaders have no layout(binding): shaders.py names each
+ * sampler after its unit, and the one uniform block goes to binding 0 here. */
 static void BindByName(GLuint program)
 {
     GLuint block = nx_glGetUniformBlockIndex(program, "Block");
@@ -106,7 +108,7 @@ GLuint NxGl_Program(const char *vertex, const char *fragment, const char *const 
         nx_glDeleteProgram(program);
         return 0;
     }
-#ifdef NX_GLES30
+#ifdef NX_GL_BY_NAME
     BindByName(program);
 #endif
     return program;

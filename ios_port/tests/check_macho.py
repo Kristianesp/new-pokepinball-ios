@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Checks an iOS build (PLATFORM=ios, ios_port/ios.mk) for what Apple's linker
-does otherwise than GNU ld, on the linked program and the objects it is made of.
+"""Checks a Mach-O build (PLATFORM=ios or mac, ios_port/macho.mk) for what
+Apple's linker does otherwise than GNU ld, on the linked program and the
+objects it is made of.
 
   check_macho.py BINARY BUILD_DIR [--map FILE] [--linux HOST_BUILD_DIR] [--root DIR]
 
 BINARY     the linked program (arm64 Mach-O, classic rebases: -no_fixup_chains),
            linked by Apple's ld or ld64.lld, with a link map.
-BUILD_DIR  the build it comes from (switch_port/build/ios-SDK-import).
+BUILD_DIR  the build it comes from (switch_port/build/ios-SDK-import or mac-import).
 --map      the link map (default: BUILD_DIR/pinballnx.map).
 --linux    the host build of the same sources (switch_port/build/host-import):
            what d), e) and f) compare against it is then checked too.

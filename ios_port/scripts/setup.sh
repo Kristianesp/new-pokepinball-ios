@@ -8,32 +8,7 @@
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/env.sh"
 
-sum_of() { # file
-    if command -v shasum >/dev/null; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d' ' -f1
-}
-
-fetch() { # file sha256 url
-    if [ -f "$1" ] && [ "$(sum_of "$1")" = "$2" ]; then
-        return 0
-    fi
-    mkdir -p "$(dirname "$1")"
-    curl -fL --retry 3 -o "$1.part" "$3" || { echo "download failed: $3" >&2; exit 1; }
-    if [ "$(sum_of "$1.part")" != "$2" ]; then
-        rm -f "$1.part"
-        echo "wrong checksum: $3" >&2
-        exit 1
-    fi
-    mv -f "$1.part" "$1"
-}
-
-SDL_TAR="$DEPS/dl/SDL2-$SDL_VERSION.tar.gz"
-fetch "$SDL_TAR" "$SDL_SHA256" \
-    "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL2-$SDL_VERSION.tar.gz"
-if [ ! -f "$SDL_SRC/include/SDL.h" ]; then
-    rm -rf "$SDL_SRC"
-    mkdir -p "$SDL_SRC"
-    tar -xzf "$SDL_TAR" -C "$SDL_SRC" --strip-components=1
-fi
+fetch_sdl
 
 GL=https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/$GL_REGISTRY/api
 EGL=https://raw.githubusercontent.com/KhronosGroup/EGL-Registry/$EGL_REGISTRY/api

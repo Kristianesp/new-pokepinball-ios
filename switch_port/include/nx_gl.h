@@ -3,11 +3,11 @@
 
 /*
  * OpenGL 4.3 core on Linux (nx_gfx_gl.c, the renderer's PC backend), or
- * OpenGL ES 3.2 with NX_GLES (Android), or 3.0 with NX_GLES30 too (iOS): the
- * entry points it uses, loaded through SDL at start-up (NxGl_Load). Names are
- * the GL ones, so the code reads as plain GL. Entry points only desktop GL has
- * are listed apart (NX_GL_DESKTOP_FUNCTIONS), and ES's own ones
- * (NX_GL_ES_FUNCTIONS).
+ * OpenGL ES 3.2 with NX_GLES (Android), or 3.0 with NX_GLES30 too (iOS), or
+ * 4.1 core with NX_GL41 (macOS): the entry points it uses, loaded through SDL
+ * at start-up (NxGl_Load). Names are the GL ones, so the code reads as plain
+ * GL. Entry points only desktop GL has are listed apart
+ * (NX_GL_DESKTOP_FUNCTIONS), and ES's own ones (NX_GL_ES_FUNCTIONS).
  */
 #ifdef NX_GLES
 #define GL_GLES_PROTOTYPES 0 /* only the pointers below */
@@ -17,6 +17,14 @@
 #include <GL/glcorearb.h>
 #endif
 #include <stdbool.h>
+
+/* What OpenGL ES 3.0 and desktop 4.1 lack alike: a vertex format apart from
+ * its buffer, and layout(binding). The renderer points its attributes with
+ * glVertexAttribPointer then, and NxGl_Program binds samplers and the uniform
+ * block, which the shaders cannot say there. */
+#if defined(NX_GLES30) || defined(NX_GL41)
+#define NX_GL_BY_NAME
+#endif
 
 #define NX_GL_FUNCTIONS(X)                                                                 \
     X(PFNGLGETERRORPROC, glGetError)                                                       \
@@ -111,7 +119,6 @@
     X(PFNGLUNIFORM2IVPROC, glUniform2iv)                                                   \
     X(PFNGLUNIFORM4IVPROC, glUniform4iv)                                                   \
     X(PFNGLBLITFRAMEBUFFERPROC, glBlitFramebuffer)                                         \
-    X(PFNGLTEXSTORAGE2DPROC, glTexStorage2D)                                               \
     X(PFNGLBINDSAMPLERPROC, glBindSampler)                                                 \
     X(PFNGLBINDBUFFERRANGEPROC, glBindBufferRange)                                         \
     X(PFNGLDISABLEVERTEXATTRIBARRAYPROC, glDisableVertexAttribArray)                       \
@@ -124,15 +131,21 @@
     X(PFNGLFENCESYNCPROC, glFenceSync)                                                     \
     X(PFNGLCLIENTWAITSYNCPROC, glClientWaitSync)                                           \
     X(PFNGLDELETESYNCPROC, glDeleteSync)                                                   \
-    X(PFNGLINVALIDATEFRAMEBUFFERPROC, glInvalidateFramebuffer)                             \
     X(PFNGLGETSTRINGIPROC, glGetStringi)                                                   \
     X(PFNGLGETQUERYOBJECTUIVPROC, glGetQueryObjectuiv)                                     \
     X(PFNGLCOPYBUFFERSUBDATAPROC, glCopyBufferSubData)
 
-/* A vertex format apart from its buffer is OpenGL ES 3.1's. With NX_GLES30
- * the renderer points its attributes with glVertexAttribPointer instead, and
- * NxGl_Program binds the uniform block, which the shaders cannot say there. */
-#ifdef NX_GLES30
+/* Immutable storage (4.2) and discard hints (4.3): nx_gfx_gl.c does without
+ * them on 4.1. */
+#ifdef NX_GL41
+#define NX_GL_LATER_FUNCTIONS(X)
+#else
+#define NX_GL_LATER_FUNCTIONS(X)                                                           \
+    X(PFNGLTEXSTORAGE2DPROC, glTexStorage2D)                                               \
+    X(PFNGLINVALIDATEFRAMEBUFFERPROC, glInvalidateFramebuffer)
+#endif
+
+#ifdef NX_GL_BY_NAME
 #define NX_GL_VERTEX_BINDING_FUNCTIONS(X)
 #define NX_GL_BLOCK_BINDING_FUNCTIONS(X)                                                   \
     X(PFNGLGETUNIFORMBLOCKINDEXPROC, glGetUniformBlockIndex)                               \
@@ -173,6 +186,7 @@
 
 #define NX_GL_DECLARE(type, name) extern type nx_##name;
 NX_GL_FUNCTIONS(NX_GL_DECLARE)
+NX_GL_LATER_FUNCTIONS(NX_GL_DECLARE)
 NX_GL_VERTEX_BINDING_FUNCTIONS(NX_GL_DECLARE)
 NX_GL_BLOCK_BINDING_FUNCTIONS(NX_GL_DECLARE)
 NX_GL_DESKTOP_FUNCTIONS(NX_GL_DECLARE)
@@ -187,8 +201,8 @@ NX_GL_OPTIONAL_FUNCTIONS(NX_GL_DECLARE)
 /* Loads the entry points from the current context; false if one is missing. */
 bool NxGl_Load(void);
 /* A program from GLSL 330 sources, attributes bound in order (NULL ends).
- * NX_GLES30: its samplers nxs_N on units N and its block Block at binding 0
- * (scripts/shaders.py); the program in use stays. */
+ * NX_GL_BY_NAME: its samplers nxs_N on units N and its block Block at binding
+ * 0 (scripts/shaders.py); the program in use stays. */
 GLuint NxGl_Program(const char *vertex, const char *fragment, const char *const *attributes);
 
 /* GPU timestamp difference (GL_TIMESTAMP, nanoseconds as the driver gives

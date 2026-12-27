@@ -339,7 +339,7 @@ void NxUpdate_Start(int argc, char **argv)
     U.isNew = found == NX_INSTALL_NEW;
     U.wentBack = found == NX_INSTALL_FAILED;
     DropPackages(0);
-#ifdef NX_IOS
+#if defined(NX_IOS) || defined(NX_MACOS)
     Set(NX_UPDATE_NONE); /* (nothing to look for: see NxUpdate_Look) */
 #endif
 }
@@ -357,8 +357,8 @@ void NxUpdate_Frame(bool game, bool mayLook)
 
 void NxUpdate_Look(void)
 {
-#ifdef NX_IOS
-    return; /* (the releases have no iOS package: the network is not asked) */
+#if defined(NX_IOS) || defined(NX_MACOS)
+    return; /* (the releases have no iOS or macOS package: the network is not asked) */
 #endif
     NxUpdateState state = State();
 

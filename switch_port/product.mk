@@ -23,6 +23,8 @@ ANDROID_ID := dev.zallax.newpokepinball
 # The iOS app's bundle identifier (ios_port/Info.plist.in). Sideloading tools
 # may sign it under one of their own.
 IOS_ID := org.newpokepinball.ios
+# The macOS app's bundle identifier (macos_port/Info.plist.in).
+MACOS_ID := org.newpokepinball.macos
 # The game's page, whose address the title menu shows beside the version.
 GAME_SITE := https://newpokepinball.com
 # Where its releases are: the game looks there for a newer version.

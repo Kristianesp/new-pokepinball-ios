@@ -19,6 +19,10 @@ the logo's Poké Ball with its black trail (layer 0), without lettering.
   make_icons.py ios OUT   iOS's app icons into OUT (the bundle,
                           ios_port/scripts/build.sh): the square icon, opaque
                           and to the edges (iOS rounds it itself).
+  make_icons.py macos OUT macOS's icon into OUT, an AppIcon.iconset for iconutil
+                          (macos_port/scripts/build.sh): the square icon with
+                          the rounded corners and the margins macOS's have,
+                          which it does not round itself.
 """
 import os
 import sys
@@ -45,6 +49,8 @@ IOS_ICONS = {
     'AppIcon83.5x83.5@2x~ipad': 167,
     'AppIcon1024x1024': 1024,  # the store's size; not put in the bundle
 }
+# macOS's rounded square within the drawing's N, and its corners' radius.
+MACOS_SHAPE, MACOS_RADIUS = 824, 185
 
 
 def layer(i):
@@ -167,6 +173,18 @@ def square(rounded):
     return img
 
 
+def macos_icon():
+    """The square icon, smaller, rounded and in the middle of a clear canvas."""
+    side = MACOS_SHAPE
+    shape = square(False).resize((side, side), Image.LANCZOS)
+    mask = Image.new('L', (side * 4, side * 4))
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, side * 4 - 1, side * 4 - 1), radius=MACOS_RADIUS * 4, fill=255)
+    shape.putalpha(mask.resize((side, side), Image.LANCZOS))
+    out = Image.new('RGBA', (N, N))
+    out.paste(shape, ((N - side) // 2,) * 2)
+    return out
+
+
 def adaptive_front():
     """Android's front layer: 108 units, the ball and trail whole inside the
     66-unit circle every launcher's mask keeps."""
@@ -220,11 +238,22 @@ def save_ios(out):
         full.resize((side, side), Image.LANCZOS).save(os.path.join(out, name + '.png'), optimize=True)
 
 
+def save_macos(out):
+    full = macos_icon()
+    os.makedirs(out, exist_ok=True)
+    for points in (16, 32, 128, 256, 512):
+        for scale, suffix in ((1, ''), (2, '@2x')):
+            full.resize((points * scale,) * 2, Image.LANCZOS).save(
+                os.path.join(out, f'icon_{points}x{points}{suffix}.png'), optimize=True)
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == 'android':
         save_android(sys.argv[2])
     elif len(sys.argv) == 3 and sys.argv[1] == 'ios':
         save_ios(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == 'macos':
+        save_macos(sys.argv[2])
     elif len(sys.argv) == 1:
         save_committed()
     else:

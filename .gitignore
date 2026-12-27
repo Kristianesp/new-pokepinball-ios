@@ -12,6 +12,8 @@ android_port/app/build/
 android_port/local.properties
 ios_port/deps/
 ios_port/build/
+macos_port/deps/
+macos_port/build/
 __pycache__/
 *.pyc
 

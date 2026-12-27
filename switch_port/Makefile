@@ -1,6 +1,6 @@
 # New Poké Pinball Ruby and Sapphire (product.mk) for Nintendo Switch, and its
 # Linux test build (same game and platform code on a desktop, SDL2), Windows,
-# the Linux AppImage, Android and iOS.
+# the Linux AppImage, Android, iOS and macOS.
 #
 # Run after the root Makefile has generated the game's assets (`make compare`
 # or `make`, in switch_port/docker/dk.sh), and with tools/preproc built.
@@ -12,6 +12,7 @@
 #   PINBALLNX_IMAGE=pinballnx-linux switch_port/docker/dk.sh 'make -C switch_port PLATFORM=linux -j16 appimage'
 #                                                           build/linux/new-pokepinball-linux-x86_64-private.AppImage (linux.mk)
 #   make -C switch_port PLATFORM=ios ROM_DATA=import -j8    build/ios-iphoneos-import/pinballnx (on macOS, ios_port/ios.mk)
+#   make -C switch_port PLATFORM=mac ROM_DATA=import -j8    build/mac-import/pinballnx (on macOS, macos_port/macos.mk)
 #
 # PLATFORM=host also needs SDL2 development files on the host.
 #
@@ -49,6 +50,8 @@ $(error ONLINE=1 needs switch_port/online/, which this tree does not have)
 endif
 endif
 BUILD := build/$(PLATFORM)$(IMPORT:%=-%)$(ONLINE_SUFFIX)
+# 1 for a Mach-O program (ios_port/macho.mk).
+MACHO :=
 
 ifeq ($(PLATFORM),host)
 CC := gcc
@@ -61,6 +64,12 @@ ifeq ($(GLES),30)
 BUILD := build/host-gles30$(IMPORT:%=-%)$(ONLINE_SUFFIX)
 PLATFORM_DEFS += -DNX_GLES -DNX_GLES30
 endif
+# GL41=1: the renderer on desktop OpenGL 4.1 core, as on macOS, tried here (in
+# a folder of its own).
+ifeq ($(GL41),1)
+BUILD := build/host-gl41$(IMPORT:%=-%)$(ONLINE_SUFFIX)
+PLATFORM_DEFS += -DNX_GL41
+endif
 SDL_CFLAGS := $(shell pkg-config --cflags sdl2)
 SDL_LIBS := $(shell pkg-config --libs sdl2)
 # The program above 4 GB, as Android and the Switch load theirs: an address kept
@@ -70,7 +79,7 @@ LIBS := $(SDL_LIBS) -lz -lm
 CURL_LIBS = $(shell pkg-config --libs libcurl)
 TARGET := $(BUILD)/pinballnx
 # The renderer's backend (nx_gfx.h): OpenGL 4.3, shaders as GLSL text.
-SHADER_LANG := $(if $(filter 30,$(GLES)),gles30,gl)
+SHADER_LANG := $(if $(filter 30,$(GLES)),gles30,$(if $(filter 1,$(GL41)),gl41,gl))
 GFX_EXCLUDE := src/nx_gfx_dk.c
 PIC := -fPIE
 # x86-64 compilers may assume large extern arrays are 16-byte aligned.
@@ -111,16 +120,22 @@ else ifeq ($(PLATFORM),ios)
 # iOS (ios_port/): one arm64 program, linked by Apple's ld (see ios.mk).
 IOS_PORT := $(ROOT)/ios_port
 include $(IOS_PORT)/ios.mk
+else ifeq ($(PLATFORM),mac)
+# macOS (macos_port/): the desktop game as an arm64 program, linked by Apple's ld
+# (see macos.mk; what every Mach-O build needs is iOS's, ios_port/macho.mk).
+IOS_PORT := $(ROOT)/ios_port
+MACOS_PORT := $(ROOT)/macos_port
+include $(MACOS_PORT)/macos.mk
 else ifeq ($(PLATFORM),win)
 include windows.mk
 else ifeq ($(PLATFORM),linux)
 include linux.mk
 else
-$(error PLATFORM must be nx, host, android, ios, win or linux)
+$(error PLATFORM must be nx, host, android, ios, mac, win or linux)
 endif
 
 # How the platform compiles the game, links, and so on, where it does not say
-# (ios.mk does: Apple's linker has not what GNU ld has).
+# (ios_port/macho.mk does: Apple's linker has not what GNU ld has).
 GAME_CC ?= $(CC)
 GAME_FILTER ?=
 DATA_CC ?= $(CC) $(ARCH)
@@ -144,7 +159,7 @@ SOUND_WRAPPED += PlayRumble
 # bridge/nx_intro_ref.c sees which sprite groups the intro draws.
 WRAPPED := $(SOUND_WRAPPED) UpdateRubyBoardAnimations UpdateSapphireBoardAnimations LoadSpriteSets
 # (Apple's ld has no --wrap: there the compiler renames, ios_port/scripts/macho_wrap.py.)
-ifneq ($(PLATFORM),ios)
+ifneq ($(MACHO),1)
 LDFLAGS += $(foreach f,$(WRAPPED),-Wl,--wrap=$(f))
 endif
 
@@ -152,7 +167,7 @@ PLATFORM_DEFS += $(if $(IMPORT),-DROM_IMPORT)
 # The remastered songs' decoder (src/nx_music.c): libvorbisfile where the
 # platform has it (the PC's, the Switch's portlibs); stb_vorbis, kept in
 # third_party/, where a program carries its own (Windows, the AppImage,
-# Android, iOS). MUSIC_DECODER=stb tries that one on the PC. A build without a
+# Android, iOS, macOS). MUSIC_DECODER=stb tries that one on the PC. A build without a
 # decoder plays the original music, and carries no music.pack.
 ifeq ($(MUSIC_DECODER),)
 ifeq ($(PLATFORM),host)
@@ -162,7 +177,7 @@ MUSIC_LIBS := $(shell $(PKGCONF) --libs vorbisfile 2>/dev/null)
 endif
 ifneq ($(MUSIC_LIBS),)
 MUSIC_DECODER := vorbisfile
-else ifneq ($(filter win linux android ios,$(PLATFORM)),)
+else ifneq ($(filter win linux android ios mac,$(PLATFORM)),)
 MUSIC_DECODER := stb
 endif
 endif
@@ -204,7 +219,7 @@ GAME_CPPFLAGS := -std=gnu11 -DPORTABLE -DPLATFORM_SWITCH $(PLATFORM_DEFS) \
 # Android's clang): it is taken to give an int, and an address loses its upper
 # half (a game over on Red or Blue ended the program on a phone, 2026-12-26).
 GAME_LENIENT := $(if $(filter host,$(PLATFORM)),-Wno-error=int-conversion -Wno-error=incompatible-pointer-types,-fpermissive)
-GAME_CFLAGS := $(CFLAGS) $(if $(filter android ios,$(PLATFORM)),,$(GAME_LENIENT)) -fsigned-char -fwrapv -fno-strict-aliasing -w \
+GAME_CFLAGS := $(CFLAGS) $(if $(filter android ios mac,$(PLATFORM)),,$(GAME_LENIENT)) -fsigned-char -fwrapv -fno-strict-aliasing -w \
 	$(GAME_CFLAGS_EXTRA)
 
 # ── Sources ──────────────────────────────────────────────────────────────
@@ -257,9 +272,9 @@ ROM_SPLIT_C := $(BUILD)/game/data.o $(BUILD)/game/platform/m4a_tables.o
 OBJS := $(filter-out $(DATA_OBJS) $(ROM_SPLIT_C),$(OBJS)) $(ROM_SPLIT_OBJS)
 # The import plays the game to take pictures of it, and then puts its memory
 # back: its objects marked so that the memory can be found (scripts/game_ram.py;
-# iOS finds it by the sections it compiles the variables into).
+# a Mach-O build finds it by the sections it compiles the variables into).
 RAM_OBJS := $(filter-out $(ROM_SPLIT_C),$(GAME_OBJS)) $(BUILD)/ram_bss.o
-ifeq ($(PLATFORM),ios)
+ifeq ($(MACHO),1)
 # (The data split as ELF, then converted: ios_port/scripts/macho_data.py.)
 MACHO_SPLIT_OBJS := $(patsubst $(BUILD)/%,$(BUILD)/macho/%,$(ROM_SPLIT_OBJS))
 OBJS := $(filter-out $(ROM_SPLIT_OBJS),$(OBJS)) $(MACHO_SPLIT_OBJS) $(BUILD)/ram/table.o
@@ -528,7 +543,7 @@ endif
 .PHONY: all clean
 ifeq ($(PLATFORM),nx)
 all: $(NRO) texts-missing
-else ifneq ($(filter android ios,$(PLATFORM)),)
+else ifneq ($(filter android ios mac,$(PLATFORM)),)
 all: $(TARGET) $(BUNDLED_PACK) $(MENU_PACK) $(SFX_PACK) $(MUSIC_PACK) $(MODELS_PACK) $(BOARDS_PACK) $(ROOM_PACK) texts-missing
 else ifeq ($(PLATFORM),win)
 all: $(TARGET) $(BUILD)/SDL2.dll $(BUNDLED_PACK) $(MENU_PACK) $(SFX_PACK) $(MUSIC_PACK) $(MODELS_PACK) $(BOARDS_PACK) $(ROOM_PACK) texts-missing
@@ -661,7 +676,7 @@ $(CREDITS_OBJ): $(BUILD)/fe_credits_data.c include/fe_credits.h
 
 # No key without use: in any platform's code.
 TEXT_USERS := $(wildcard src/*.c include/*.h $(ROOT)/android_port/src/*.c $(ROOT)/ios_port/src/*.c \
-	$(ROOT)/ios_port/src/*.m)
+	$(ROOT)/ios_port/src/*.m $(ROOT)/macos_port/src/*.m)
 $(BUILD)/texts_checked: scripts/texts.py texts/en.txt $(TEXT_USERS)
 	@mkdir -p $(dir $@)
 	python3 scripts/texts.py unused $(TEXT_USERS)
@@ -951,7 +966,7 @@ $(BUILD)/rom/src/m4a_tables.o $(BUILD)/rom/src/m4a_tables_recipe.s &: $(BUILD)/g
 $(BUILD)/rom/%_recipe.o: $(BUILD)/rom/%_recipe.s
 	$(DATA_CC) -c -x assembler -o $@ $<
 
-ifeq ($(PLATFORM),ios)
+ifeq ($(MACHO),1)
 # src/data.c and m4a_tables.c, which are data, as ELF too: preprocessed as
 # the rest, compiled by ELF_CC (with the blocks of the SDK's headers), their
 # variables not among the game's.
@@ -990,7 +1005,7 @@ $(BUILD)/ram_bss.s: scripts/gen_ram_symbols64.py $(ROOT)/sym_bss.txt
 $(BUILD)/ram_bss.o: $(BUILD)/ram_bss.s
 	$(CC) $(ARCH) -c -x assembler -o $@ $<
 
-ifneq ($(PLATFORM),ios)
+ifneq ($(MACHO),1)
 $(patsubst $(BUILD)/%,$(BUILD)/ram/%,$(RAM_OBJS)) $(BUILD)/ram/table.s &: scripts/game_ram.py scripts/rom_split.py $(RAM_OBJS)
 	@mkdir -p $(BUILD)/ram
 	python3 scripts/game_ram.py $(OBJCOPY) $(BUILD) $(BUILD)/ram $(BUILD)/ram/table.s $(RAM_OBJS)

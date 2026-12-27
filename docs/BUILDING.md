@@ -14,8 +14,8 @@ game's data and 3D models into the program, and needs files this repository does
 This repository does not contain the decompilation. `upstream.lock` pins a commit of
 [pret/pokepinballrs](https://github.com/pret/pokepinballrs), and `patches/pokepinballrs/` holds
 the port's changes to it. The bootstrap fetches that one commit into `build/upstream`, applies the
-patches, and copies `switch_port/`, `android_port/`, `3ds_port/` and the notices into it. **Everything is
-built in `build/upstream`.**
+patches, and copies `switch_port/`, `android_port/`, `macos_port/`, `3ds_port/` and the notices into it.
+**Everything is built in `build/upstream`.**
 
 `build/upstream` is generated: edit files in the clone, then run the bootstrap again. It copies
 what changed, removes what was deleted, and keeps what was built there. It also puts back any file
@@ -137,6 +137,15 @@ Output: `android_port/build/new-pokepinball-import-debug.apk`, for arm64-v8a and
 `ABIS=arm64-v8a` builds for phones only (faster); `VARIANT=release` builds the release variant,
 signed with the debug key unless `ANDROID_KEYSTORE` names a release key (see
 [A whole release](#a-whole-release)).
+
+## 7. macOS (DMG)
+
+On a Mac (Apple Silicon), with the tree brought from steps 1 and 2, or on GitHub's machines:
+[`macos_port/README.md`](../macos_port/README.md). Releases have no Mac package.
+
+```bash
+bash macos_port/scripts/build.sh   # in build/upstream
+```
 
 ## Testing
 
