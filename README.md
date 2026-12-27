@@ -14,6 +14,16 @@
 
 ## English
 
+> [!NOTE]
+> **iPhone, iPad and Mac are now in the original project.** Since version 2.0.2 its author publishes the IPA and
+> the DMG, with the online ranking: **[download them there](https://github.com/ZallaxDev/new-pokepinball/releases/latest)**.
+> The ones here are from before (2.0.1) and will not be updated.
+>
+> - **iPhone:** the official one needs iOS 17 or later, and installs as a separate app. To take your saves with you,
+>   copy the files of the old app's folder to the new one's in Files > On My iPhone, before removing the old app
+>   (not tried).
+> - **Mac:** the official one uses the same data folder, so your saves should still be there.
+
 The game, its 3D tables, art, menus and music are the work of **ZallaxDev and contributors**. This repository
 only adds what an iPhone and a Mac need, and one change to the shop. For Windows, Linux, Android and Nintendo
 Switch, for news and to support its author, go to the [original project](https://github.com/ZallaxDev/new-pokepinball).
@@ -80,6 +90,16 @@ The iOS and macOS ports were written with AI (Anthropic's Claude). The original 
 ---
 
 ## Español
+
+> [!NOTE]
+> **El juego para iPhone, iPad y Mac ya está en el proyecto original.** Desde la versión 2.0.2, su autor publica el IPA
+> y el DMG, con el ranking online: **[descárgalos allí](https://github.com/ZallaxDev/new-pokepinball/releases/latest)**.
+> Los de aquí son anteriores (2.0.1) y no se van a actualizar.
+>
+> - **iPhone:** el oficial necesita iOS 17 o posterior y se instala como otra app. Para llevarte la partida, copia los
+>   archivos de la carpeta de la app vieja a la de la nueva en Archivos > En mi iPhone, antes de borrar la vieja
+>   (sin probar).
+> - **Mac:** el oficial usa la misma carpeta de datos, así que la partida debería seguir ahí.
 
 Port **no oficial** para iPhone, iPad y Mac de
 [New Poké Pinball Ruby and Sapphire](https://github.com/ZallaxDev/new-pokepinball). El juego, las mesas en 3D, el
